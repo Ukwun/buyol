@@ -36,15 +36,17 @@ export async function getFeaturedPlatformListings(): Promise<VendorListingDocume
     const data = doc.data() as VendorListingDocument;
     const title = sanitizeCustomerText(data.title) ?? "Featured BUYLO product";
     return { ...data, id: doc.id, title, description: sanitizeCustomerText(data.description) ?? "Discover this product through BUYLO.", shortDescription: sanitizeCustomerText(data.shortDescription), categoryIds: data.categoryIds.length ? data.categoryIds : marketplaceCategoryIds(title), variantSummaries: data.variantSummaries.map((variant) => ({ ...variant, title: sanitizeCustomerText(variant.title) ?? "Available option" })) };
-  }).filter((product) => product.publicationStatus === "published" && product.images.some((image) => image.url));
+  }).filter((product) => product.publicationStatus === "published" && product.images.some((image) => image.url) && !/^(logo|diy|sample|test|custom|packaging|spare part|accessory)$/i.test(product.title.trim()));
   const unique = [...new Map(candidates.flatMap((product) => { const image = product.images.find((item) => item.isPrimary)?.url ?? product.images[0]?.url; return image ? [[image, product] as const] : []; })).values()];
   const categoryOrder = [...new Set(unique.flatMap((product) => product.categoryIds))].sort(() => Math.random() - 0.5);
   const selected: VendorListingDocument[] = [];
+  const categoryCounts = new Map<string, number>();
   for (const categoryId of categoryOrder) {
-    const match = unique.filter((product) => product.categoryIds.includes(categoryId) && !selected.some((item) => item.id === product.id)).sort(() => Math.random() - 0.5)[0];
+    const match = unique.filter((product) => product.categoryIds.includes(categoryId) && (categoryCounts.get(categoryId) ?? 0) < 2 && !selected.some((item) => item.id === product.id)).sort(() => Math.random() - 0.5)[0];
+    if (match) categoryCounts.set(categoryId, (categoryCounts.get(categoryId) ?? 0) + 1);
     if (match) selected.push(match);
   }
-  return [...selected, ...unique.filter((product) => !selected.some((item) => item.id === product.id)).sort(() => Math.random() - 0.5)].slice(0, 12);
+  return [...selected, ...unique.filter((product) => !selected.some((item) => item.id === product.id) && (categoryCounts.get(product.categoryIds[0] ?? "featured") ?? 0) < 2).sort(() => Math.random() - 0.5)].slice(0, 12);
 }
 
 export async function ensurePlatformSupplierListing(provider: string, result: SupplierProductResult, categoryIds = marketplaceCategoryIds(`${result.title} ${result.description ?? ""}`)): Promise<VendorListingDocument | null> {
