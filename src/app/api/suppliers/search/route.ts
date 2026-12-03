@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { assertRateLimit } from "@/lib/security/rate-limit";
 import { assertSupplierCapability, resolveSupplierAdapter } from "@/features/suppliers/adapters";
+import { ensurePlatformSupplierListing } from "@/features/suppliers/listings";
 
 const querySchema = z.object({ supplier: z.enum(["alibaba", "1688", "temu"]), q: z.string().trim().min(2).max(120), page: z.coerce.number().int().min(1).max(25).default(1), limit: z.coerce.number().int().min(1).max(40).default(20) });
 
@@ -15,9 +16,10 @@ export async function GET(request: Request) {
     assertSupplierCapability(adapter, "productSearch");
     if (!adapter.searchProducts) return NextResponse.json({ error: "Supplier search is unavailable." }, { status: 501 });
     const results = await adapter.searchProducts({ supplierId: input.supplier }, input.q, input);
+    const listings = (await Promise.all(results.map((result) => ensurePlatformSupplierListing(input.supplier, result)))).filter((listing): listing is NonNullable<typeof listing> => Boolean(listing));
     const start = (input.page - 1) * input.limit;
-    const pagedResults = input.supplier === "temu" ? results.slice(start, start + input.limit) : results.slice(0, input.limit);
-    return NextResponse.json({ supplier: input.supplier, query: input.q, page: input.page, limit: input.limit, results: pagedResults, hasMore: input.supplier === "temu" ? results.length > start + input.limit : results.length >= input.limit });
+    const pagedResults = input.supplier === "temu" ? listings.slice(start, start + input.limit) : listings.slice(0, input.limit);
+    return NextResponse.json({ query: input.q, page: input.page, limit: input.limit, results: pagedResults.map((listing) => ({ externalProductId: listing.id, listingId: listing.id, listingSlug: listing.slug, title: listing.title, description: listing.description, images: listing.images, price: listing.sellingPrice, websitePrice: listing.sellingPrice, availability: "available", variants: listing.variantSummaries })), hasMore: input.supplier === "temu" ? listings.length > start + input.limit : listings.length >= input.limit });
   } catch (error) {
     const status = error instanceof z.ZodError ? 400 : error instanceof Error && error.message.startsWith("Too many") ? 429 : 502;
     return NextResponse.json({ error: error instanceof Error ? error.message : "Supplier search failed." }, { status });

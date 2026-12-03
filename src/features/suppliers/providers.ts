@@ -19,7 +19,7 @@ function text(value: unknown): string | undefined {
 }
 
 function decimalToMinor(value: unknown, currency: string | undefined): Money | undefined {
-  const raw = text(value);
+  const raw = typeof value === "number" && Number.isFinite(value) ? String(value) : text(value);
   if (!raw || !currency) return undefined;
   const normalizedCurrency = currency.toUpperCase();
   try {
@@ -35,16 +35,14 @@ function decimalToMinor(value: unknown, currency: string | undefined): Money | u
 function moneyFrom(value: unknown, currency: unknown): Money | undefined {
   const code = text(currency)?.toUpperCase();
   if (!code) return undefined;
-  if (typeof value === "number" && Number.isSafeInteger(value)) {
-    try { return makeMoney(value, code); } catch { return undefined; }
-  }
   return decimalToMinor(value, code);
 }
 
 function imageList(value: unknown): ProductImage[] {
   const values = Array.isArray(value) ? value : value ? [value] : [];
   return values.flatMap((item, index) => {
-    const url = typeof item === "string" ? item : item && typeof item === "object" ? text((item as Record<string, unknown>).url ?? (item as Record<string, unknown>).image_url) : undefined;
+    const record = item && typeof item === "object" ? item as Record<string, unknown> : {};
+    const url = typeof item === "string" ? item : text(record.url ?? record.image_url ?? record.imageURI ?? record.fullPathImageURI ?? record.searchImageURI ?? record.pic_url);
     return url?.startsWith("http") ? [{ url, sortOrder: index, isPrimary: index === 0 }] : [];
   });
 }
@@ -55,18 +53,40 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function itemArray(value: unknown): Record<string, unknown>[] {
   const root = asRecord(value);
-  const candidates = [root.products, root.results, root.items, root.data, value];
-  for (const candidate of candidates) if (Array.isArray(candidate)) return candidate.map(asRecord);
-  return [];
+  const nested = asRecord(root.data);
+  const preferred = [root.products, root.results, root.items, root.offers, nested.products, nested.results, nested.items, nested.offers];
+  for (const candidate of preferred) if (Array.isArray(candidate)) return candidate.map(asRecord);
+  const visited = new Set<unknown>();
+  function find(candidate: unknown, depth: number): Record<string, unknown>[] {
+    if (depth > 6 || candidate === null || typeof candidate !== "object" || visited.has(candidate)) return [];
+    visited.add(candidate);
+    if (Array.isArray(candidate)) {
+      const records = candidate.map(asRecord).filter((record) => Object.keys(record).length > 0);
+      return records.length ? records : [];
+    }
+    const record = candidate as Record<string, unknown>;
+    for (const key of ["products", "results", "items", "offers", "data", "OFFER"]) {
+      const result = find(record[key], depth + 1);
+      if (result.length) return result;
+    }
+    for (const child of Object.values(record)) {
+      const result = find(child, depth + 1);
+      if (result.length) return result;
+    }
+    return [];
+  }
+  return find(value, 0);
 }
 
 function productFrom(raw: Record<string, unknown>, fallbackProvider: string): SupplierProductResult {
   const id = text(raw.product_id ?? raw.productId ?? raw.id ?? raw.offer_id ?? raw.offerId ?? raw.item_id) ?? "";
   const title = text(raw.title ?? raw.name ?? raw.subject) ?? "Untitled supplier product";
-  const currency = text(raw.currency ?? raw.price_currency ?? asRecord(raw.price).currency)?.toUpperCase();
-  const priceValue = typeof raw.price === "object" ? asRecord(raw.price).value ?? asRecord(raw.price).amount : raw.price ?? raw.price_min ?? raw.min_price;
+  const fallbackCurrency = fallbackProvider === "1688" ? "CNY" : undefined;
+  const priceInfo = asRecord(raw.priceInfo);
+  const currency = text(raw.currency ?? raw.price_currency ?? asRecord(raw.price).currency) ?.toUpperCase() ?? fallbackCurrency;
+  const priceValue = typeof raw.price === "object" ? asRecord(raw.price).value ?? asRecord(raw.price).amount : raw.price ?? raw.price_min ?? raw.min_price ?? priceInfo.price ?? priceInfo.priceInteger;
   const price = moneyFrom(priceValue, currency);
-  const url = text(raw.url ?? raw.product_url ?? raw.productUrl ?? raw.detail_url);
+  const url = text(raw.url ?? raw.product_url ?? raw.productUrl ?? raw.detail_url ?? raw.detailUrl ?? raw.promotionURL);
   const available = raw.in_stock === true || ["available", "in_stock", "instock"].includes(String(raw.availability ?? "").toLowerCase());
   const unavailable = raw.in_stock === false || ["unavailable", "out_of_stock", "sold_out"].includes(String(raw.availability ?? "").toLowerCase());
   const variants: SupplierVariantDocument[] = [];
@@ -75,10 +95,10 @@ function productFrom(raw: Record<string, unknown>, fallbackProvider: string): Su
     const item = asRecord(variant);
     variants.push({ id: text(item.id ?? item.variant_id ?? item.sku) ?? `variant-${index + 1}`, externalVariantId: text(item.variant_id ?? item.id ?? item.sku) ?? `variant-${index + 1}`, title: text(item.title ?? item.name), attributes: asRecord(item.attributes) as Record<string, string>, sourceSku: text(item.sku), price: moneyFrom(item.price, item.currency ?? currency), availability: item.in_stock === false ? "unavailable" : "unknown", updatedAt: Timestamp.now() });
   });
-  return { externalProductId: id || url || title, title, description: text(raw.description), images: imageList(raw.images ?? raw.image_urls ?? raw.image_url), price, websitePrice: price ? calculateWebsitePrice(price) : undefined, availability: available ? "available" : unavailable ? "unavailable" : "unknown", supplierUrl: url, variants, metadata: { provider: fallbackProvider, original: raw } };
+  return { externalProductId: id || url || title, title, description: text(raw.description), images: imageList(raw.images ?? raw.image_urls ?? raw.image_url ?? raw.offerPicUrl ?? raw.odPicUrl ?? raw.pic_url), price, websitePrice: price ? calculateWebsitePrice(price) : undefined, availability: available ? "available" : unavailable ? "unavailable" : "unknown", supplierUrl: url, variants, metadata: { provider: fallbackProvider, original: raw } };
 }
 
-function calculateWebsitePrice(price: Money): Money {
+export function calculateWebsitePrice(price: Money): Money {
   const configured = Number.parseInt(process.env.SUPPLIER_PRICE_MARKUP_BPS ?? "2000", 10);
   const markupBps = Number.isSafeInteger(configured) && configured >= 0 && configured <= 100_000 ? configured : 2_000;
   return multiplyMoneyByRatio(price, 10_000 + markupBps, 10_000, "half-up");

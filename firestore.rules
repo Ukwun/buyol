@@ -119,6 +119,15 @@ service cloud.firestore {
       allow read: if isAdmin();
     }
 
+    match /internalSupplierListings/{listingId} {
+      allow read: if isAdmin();
+    }
+
+    match /procurementTasks/{taskId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /suppliers/{supplierId} {
       allow read: if isAdmin();
     }

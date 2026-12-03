@@ -1,0 +1,39 @@
+import "server-only";
+
+import { createHash } from "node:crypto";
+import { Timestamp } from "firebase-admin/firestore";
+import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
+import { supplierProductSchema, vendorListingSchema } from "@/features/schemas";
+import { deterministicSupplierProductId, normalizeSupplierProduct } from "./normalization";
+import { calculateWebsitePrice } from "./providers";
+import type { SupplierProductResult } from "./adapters";
+import type { VendorListingDocument } from "@/types/firestore";
+
+export const PLATFORM_SOURCING_VENDOR_ID = "buylo-platform-sourcing";
+function slugFor(provider: string, externalId: string): string { return `buylo-${provider}-${createHash("sha256").update(externalId).digest("hex").slice(0, 20)}`; }
+function skuFor(provider: string, externalId: string): string { return `BUYLO-${provider.toUpperCase()}-${createHash("sha256").update(externalId).digest("hex").slice(0, 12).toUpperCase()}`; }
+export async function ensurePlatformSupplierListing(provider: string, result: SupplierProductResult): Promise<VendorListingDocument | null> {
+  if (result.availability === "unavailable") return null;
+  const price = result.price ? calculateWebsitePrice(result.price) : undefined;
+  const variantSummaries = result.variants.flatMap((variant) => variant.price ? [{ id: variant.id, title: variant.title ?? variant.externalVariantId, sku: variant.sourceSku ?? `BUYLO-${variant.id}`, price: calculateWebsitePrice(variant.price) }] : []);
+  if (!price && !variantSummaries.length) return null;
+  const db = getFirebaseAdminFirestore();
+  const productId = `source_${createHash("sha256").update(`${provider}:${result.externalProductId}`).digest("hex").slice(0, 40)}`;
+  const supplierProductId = deterministicSupplierProductId(provider, result.externalProductId);
+  const productRef = db.collection("products").doc(productId);
+  const sourceRef = db.collection("internalSupplierListings").doc(productId);
+  const now = Timestamp.now();
+  const supplierProduct = normalizeSupplierProduct(provider, result);
+  const listing: VendorListingDocument = { id: productId, vendorId: PLATFORM_SOURCING_VENDOR_ID, categoryIds: [], title: result.title, description: result.description ?? "Discover this product through BUYLO.", shortDescription: result.description?.slice(0, 280), brand: "BUYLO", slug: slugFor(provider, result.externalProductId), sku: variantSummaries.length ? undefined : skuFor(provider, result.externalProductId), sellingPrice: price, tags: ["featured", "global selection"], attributes: {}, images: result.images, variantSummaries, inventoryPolicy: "unmanaged", publicationStatus: "published", createdAt: now, updatedAt: now, publishedAt: now };
+  vendorListingSchema.parse(listing); supplierProductSchema.parse(supplierProduct);
+  const storeRef = db.collection("vendorStores").doc(PLATFORM_SOURCING_VENDOR_ID);
+  await db.runTransaction(async (transaction) => {
+    const existing = await transaction.get(productRef);
+    transaction.set(storeRef, { ownerUserId: "system", name: "BUYLO", slug: "buylo", description: "BUYLO curated marketplace selection", countryCode: "NG", settlementCurrency: (price ?? variantSummaries[0].price).currency, status: "active", createdAt: existing.exists ? existing.data()?.createdAt ?? now : now, updatedAt: now }, { merge: true });
+    transaction.set(db.collection("supplierProducts").doc(supplierProductId), { ...supplierProduct, id: undefined }, { merge: true });
+    transaction.set(sourceRef, { id: productId, provider, supplierProductId, externalProductId: result.externalProductId, supplierUrl: result.supplierUrl, lastSyncedAt: now, originalPrice: result.price, status: "active", updatedAt: now }, { merge: true });
+    transaction.set(productRef, { ...listing, id: undefined }, { merge: true });
+    result.variants.forEach((variant) => transaction.set(productRef.collection("variants").doc(variant.id), { sku: variant.sourceSku ?? `BUYLO-${variant.id}`, title: variant.title ?? variant.externalVariantId, attributes: variant.attributes, sellingPrice: variant.price ? calculateWebsitePrice(variant.price) : price, status: variant.availability === "unavailable" ? "inactive" : "active", createdAt: now, updatedAt: now }, { merge: true }));
+  });
+  return listing;
+}

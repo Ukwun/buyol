@@ -29,8 +29,9 @@ export async function initializePayment(customerId: string, rawInput: unknown) {
   const order = { id: orderSnapshot.id, ...orderSnapshot.data() } as ParentOrderDocument; const userSnapshot = await db.collection("users").doc(customerId).get(); const customerEmail = String(userSnapshot.data()?.email || ""); if (!customerEmail) throw new Error("A verified customer email is required for payment.");
   if (order.customerId !== customerId) throw new Error("Order access denied.");
   if (order.paymentStatus !== "pending" || order.orderStatus !== "pending_payment") throw new Error("This order is not available for payment.");
-  const reservationSnapshot = await db.collectionGroup("reservations").where("parentOrderId", "==", order.id).where("status", "==", "active").get();
-  if (reservationSnapshot.empty || reservationSnapshot.docs.some((reservation) => { const expiresAt = reservation.data().expiresAt as { toMillis?: () => number } | undefined; return !expiresAt?.toMillis || expiresAt.toMillis() <= Date.now(); })) throw new Error("This order's inventory reservation has expired. Create a new checkout.");
+  const [reservationSnapshot, vendorOrderSnapshot] = await Promise.all([db.collectionGroup("reservations").where("parentOrderId", "==", order.id).where("status", "==", "active").get(), db.collection("vendorOrders").where("parentOrderId", "==", order.id).get()]);
+  const hasManagedItems = vendorOrderSnapshot.docs.some((vendorOrder) => (vendorOrder.data().items as Array<{ inventoryPolicy?: string }> | undefined)?.some((item) => item.inventoryPolicy !== "unmanaged"));
+  if (hasManagedItems && (reservationSnapshot.empty || reservationSnapshot.docs.some((reservation) => { const expiresAt = reservation.data().expiresAt as { toMillis?: () => number } | undefined; return !expiresAt?.toMillis || expiresAt.toMillis() <= Date.now(); }))) throw new Error("This order's inventory reservation has expired. Create a new checkout.");
   const existing = await db.collection("payments").where("parentOrderId", "==", order.id).where("customerId", "==", customerId).where("provider", "==", provider).where("idempotencyKey", "==", input.idempotencyKey).limit(1).get();
   if (!existing.empty) {
     const attempt = { id: existing.docs[0].id, ...existing.docs[0].data() } as PaymentAttemptDocument;
@@ -63,11 +64,15 @@ async function applyVerifiedPayment(paymentId: string, normalized: NormalizedPay
     if (normalized.status === "failed" || normalized.status === "abandoned") { transaction.update(paymentRef, { status: normalized.status, providerTransactionId: normalized.providerTransactionId, updatedAt: now, lastVerifiedAt: now }); return "failed"; }
     if (payment.status === "succeeded" && order.paymentStatus === "paid") return "succeeded";
     const reservations = await transaction.get(db.collectionGroup("reservations").where("parentOrderId", "==", payment.parentOrderId));
+    const procurementTasks = await transaction.get(db.collection("procurementTasks").where("parentOrderId", "==", payment.parentOrderId));
+    const vendorOrders = await transaction.getAll(...order.vendorOrderIds.map((vendorOrderId) => db.collection("vendorOrders").doc(vendorOrderId)));
+    const hasManagedItems = vendorOrders.some((vendorOrder) => (vendorOrder.data()?.items as Array<{ inventoryPolicy?: string }> | undefined)?.some((item) => item.inventoryPolicy !== "unmanaged"));
     const activeReservations = reservations.docs.filter((doc) => doc.data().status === "active");
-    if (activeReservations.length === 0) { const exceptionRef = db.collection("reconciliationExceptions").doc(`${paymentId}_late`); transaction.create(exceptionRef, { id: exceptionRef.id, provider, paymentId, parentOrderId: payment.parentOrderId, reason: "Verified payment arrived after inventory reservations were released.", status: "open", createdAt: now }); transaction.update(paymentRef, { status: "succeeded", providerTransactionId: normalized.providerTransactionId, verifiedAt: now, lastVerifiedAt: now, updatedAt: now }); return "reconciliation_required"; }
+    if (hasManagedItems && activeReservations.length === 0) { const exceptionRef = db.collection("reconciliationExceptions").doc(`${paymentId}_late`); transaction.create(exceptionRef, { id: exceptionRef.id, provider, paymentId, parentOrderId: payment.parentOrderId, reason: "Verified payment arrived after inventory reservations were released.", status: "open", createdAt: now }); transaction.update(paymentRef, { status: "succeeded", providerTransactionId: normalized.providerTransactionId, verifiedAt: now, lastVerifiedAt: now, updatedAt: now }); return "reconciliation_required"; }
     for (const reservation of activeReservations) transaction.update(reservation.ref, { status: "confirmed", confirmedAt: now });
     transaction.update(paymentRef, { status: "succeeded", providerTransactionId: normalized.providerTransactionId, verifiedAt: now, lastVerifiedAt: now, updatedAt: now }); transaction.update(orderRef, { paymentStatus: "paid", orderStatus: "processing", updatedAt: now }); transaction.create(orderRef.collection("events").doc(`payment_${paymentId}`), { type: "payment_succeeded", paymentId, createdAt: now });
     for (const vendorOrderId of order.vendorOrderIds) transaction.update(db.collection("vendorOrders").doc(vendorOrderId), { paymentStatus: "paid", orderStatus: "processing", updatedAt: now });
+    for (const task of procurementTasks.docs) if (task.data().status === "awaiting_payment") transaction.update(task.ref, { status: "paid_awaiting_procurement", updatedAt: now });
     return "succeeded";
   });
 }

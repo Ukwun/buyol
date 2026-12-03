@@ -294,6 +294,29 @@ export interface SourcingRequestDocument {
   updatedAt: FirestoreTimestamp;
 }
 
+export interface ProcurementTaskDocument {
+  id: string;
+  parentOrderId: string;
+  vendorOrderId: string;
+  listingId: string;
+  customerId: string;
+  quantity: number;
+  provider: "1688" | "alibaba" | "temu";
+  supplierProductId: string;
+  externalProductId: string;
+  supplierUrl?: string;
+  selectedVariantId?: string;
+  selectedSku: string;
+  websitePriceSnapshot: Money;
+  supplierPriceSnapshot?: Money;
+  status: "awaiting_payment" | "paid_awaiting_procurement" | "ordered" | "shipped" | "delivered" | "exception" | "cancelled";
+  supplierOrderReference?: string;
+  actualPurchaseCost?: Money;
+  trackingNumber?: string;
+  createdAt: FirestoreTimestamp;
+  updatedAt: FirestoreTimestamp;
+}
+
 export interface SupplierPriceDocument {
   id: string;
   supplierId: string;
