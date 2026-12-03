@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { assertRateLimit } from "@/lib/security/rate-limit";
 import { assertSupplierCapability, resolveSupplierAdapter } from "@/features/suppliers/adapters";
-import { ensurePlatformSupplierListing } from "@/features/suppliers/listings";
+import { ensurePlatformSupplierListing, isPublishableSupplierProduct } from "@/features/suppliers/listings";
 import { marketplaceCategoryIds } from "@/features/catalog/marketplace-categories";
 
 const querySchema = z.object({ supplier: z.enum(["alibaba", "1688", "temu"]), q: z.string().trim().min(2).max(120), page: z.coerce.number().int().min(1).max(25).default(1), limit: z.coerce.number().int().min(1).max(40).default(20) });
@@ -17,10 +17,21 @@ export async function GET(request: Request) {
     assertSupplierCapability(adapter, "productSearch");
     if (!adapter.searchProducts) return NextResponse.json({ error: "Supplier search is unavailable." }, { status: 501 });
     const results = await adapter.searchProducts({ supplierId: input.supplier }, input.q, input);
-    const canonicalResults = await Promise.all(results.map(async (result) => {
-      const tokens = input.q.toLowerCase().split(/\s+/).filter((token) => token.length > 2);
-      const searchable = `${result.title} ${result.description ?? ""}`.toLowerCase();
-      return tokens.some((token) => searchable.includes(token)) ? result : null;
+    assertSupplierCapability(adapter, "productDetails");
+    if (!adapter.getProduct) return NextResponse.json({ error: "Supplier product details are unavailable." }, { status: 501 });
+    const getProduct = adapter.getProduct;
+    const canonicalResults = await Promise.all(results.slice(0, Math.min(input.limit, 8)).map(async (result) => {
+      try {
+        const reference = input.supplier === "alibaba" ? result.supplierUrl : result.externalProductId;
+        if (!reference) return null;
+        const detail = await getProduct({ supplierId: input.supplier }, reference);
+        const canonical = { ...detail, externalProductId: detail.externalProductId || result.externalProductId, supplierUrl: detail.supplierUrl ?? result.supplierUrl, price: detail.price ?? result.price, variants: detail.variants.length ? detail.variants : result.variants };
+        const tokens = input.q.toLowerCase().split(/\s+/).filter((token) => token.length > 2);
+        const searchable = `${canonical.title} ${canonical.description ?? ""}`.toLowerCase();
+        return tokens.some((token) => searchable.includes(token)) && isPublishableSupplierProduct(canonical) ? canonical : null;
+      } catch {
+        return null;
+      }
     }));
     const relevantResults = canonicalResults.filter((result): result is NonNullable<typeof result> => result !== null);
     const persisted = await Promise.allSettled(relevantResults.map((result) => ensurePlatformSupplierListing(input.supplier, result, marketplaceCategoryIds(result.title))));

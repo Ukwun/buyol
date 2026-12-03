@@ -3,6 +3,7 @@ import { makeMoney, multiplyMoneyByRatio } from "@/lib/money";
 import type { ProductImage, SupplierVariantDocument } from "@/types/firestore";
 import type { Money } from "@/types/money";
 import type { SupplierAdapter, SupplierAdapterContext, SupplierProductResult, SupplierSearchOptions } from "./adapters";
+import { ali1688ProductResponseSchema, alibabaProductResponseSchema, validateSupplierEnvelope } from "./provider-schemas";
 
 const API_SH_BASE = "https://api.api.sh";
 const EVERYINFRA_BASE = "https://api.everyinfra.com/api/v1/social";
@@ -90,6 +91,8 @@ function itemArray(value: unknown): Record<string, unknown>[] {
 }
 
 function productFrom(raw: Record<string, unknown>, fallbackProvider: string): SupplierProductResult {
+  if (fallbackProvider === "alibaba") alibabaProductResponseSchema.parse(raw);
+  if (fallbackProvider === "1688") ali1688ProductResponseSchema.parse(raw);
   const nestedProduct = asRecord(raw.data);
   if (Object.keys(nestedProduct).length) raw = { ...raw, ...nestedProduct };
   const id = text(raw.product_id ?? raw.productId ?? raw.id ?? raw.offer_id ?? raw.offerId ?? raw.item_id) ?? "";
@@ -148,11 +151,13 @@ abstract class ApiShAdapter implements SupplierAdapter {
     const url = new URL(`${API_SH_BASE}${this.searchPath()}`); url.searchParams.set("q", query);
     if (options?.page && options.page > 1) url.searchParams.set("page", String(options.page));
     const body = await fetchJson(url.toString(), { headers: { "x-api-key": key, accept: "application/json" } });
+    validateSupplierEnvelope(body);
     return itemArray(body).map((item) => productFrom(item, this.provider));
   }
   async getProduct(_context: SupplierAdapterContext, externalProductId: string): Promise<SupplierProductResult> {
     const key = apiKey("APISH_API_KEY"); if (!key) throw new Error(`${this.provider} integration is not configured.`);
     const body = await fetchJson(this.detailUrl(externalProductId).toString(), { headers: { "x-api-key": key, accept: "application/json" } });
+    validateSupplierEnvelope(body);
     return productFrom(detailRecord(body), this.provider);
   }
 }
@@ -163,11 +168,13 @@ export class AlibabaAdapter extends ApiShAdapter {
   protected detailUrl(externalProductId: string): URL { const url = new URL(`${API_SH_BASE}/alibaba/v1/product`); url.searchParams.set("url", externalProductId); return url; }
 }
 
-export class Adapter1688 extends ApiShAdapter {
+export class Ali1688Adapter extends ApiShAdapter {
   readonly provider = "1688" as const;
   protected searchPath(): string { return "/1688/v1/search"; }
   protected detailUrl(externalProductId: string): URL { const url = new URL(`${API_SH_BASE}/1688/v1/product`); url.searchParams.set("offer_id", externalProductId); return url; }
 }
+
+export const Adapter1688 = Ali1688Adapter;
 
 export class TemuAdapter implements SupplierAdapter {
   readonly provider = "temu" as const;

@@ -74,6 +74,7 @@ export const vendorListingSchema = z.object({
   id: z.string(), vendorId: z.string(), supplierProductId: z.string().optional(), categoryIds: z.array(z.string()), title: z.string().min(1), description: z.string(), shortDescription: z.string().optional(), brand: z.string().optional(), sku: z.string().optional(), sellingPrice: moneySchema.optional(), compareAtPrice: moneySchema.optional(), tags: z.array(z.string()).optional(), attributes: z.record(z.string(), z.string()).optional(), slug: z.string(), images: z.array(imageSchema), variantSummaries: z.array(productVariantSummarySchema),
   inventoryPolicy: z.enum(["managed", "unmanaged", "supplier-synced"]), publicationStatus: z.enum(["draft", "pending", "published", "unpublished", "rejected"]),
   supplierSource: z.object({ supplierId: z.string(), supplierProductId: z.string(), importId: z.string().optional(), syncMode: z.enum(["manual", "price-only", "inventory-only", "full"]) }).optional(),
+  supplierVerificationStatus: z.enum(["verified", "stale", "unverified"]).optional(), supplierDataVersion: z.number().int().positive().optional(), supplierVerifiedAt: timestampSchema.optional(),
   ratingAverage: z.number().min(0).max(5).optional(), reviewCount: z.number().int().nonnegative().optional(), createdAt: timestampSchema, updatedAt: timestampSchema, publishedAt: timestampSchema.optional(),
 });
 export const vendorVariantSchema = productVariantSchema;

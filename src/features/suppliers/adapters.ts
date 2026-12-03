@@ -1,6 +1,6 @@
 import type { ProductImage, SupplierVariantDocument } from "@/types/firestore";
 import type { Money } from "@/types/money";
-import { Adapter1688, AlibabaAdapter, TemuAdapter } from "./providers";
+import { Ali1688Adapter, AlibabaAdapter, TemuAdapter } from "./providers";
 
 export type SupplierCapability = "productSearch" | "productDetails" | "pricing" | "inventory" | "procurement" | "fulfillment";
 export type SupplierAdapterErrorCode = "not-configured" | "unsupported" | "rate-limited" | "provider-error" | "invalid-response";
@@ -30,7 +30,7 @@ export interface SupplierAdapter {
 }
 
 const adapters: Record<string, SupplierAdapter> = {
-  "1688": new Adapter1688(),
+  "1688": new Ali1688Adapter(),
   alibaba: new AlibabaAdapter(),
   temu: new TemuAdapter(),
 };

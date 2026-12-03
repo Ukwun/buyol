@@ -4,11 +4,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, MessageCircle, PackageCheck, PackageOpen, ShieldCheck, Truck } from "lucide-react";
 import { EmptyState } from "@/components/feedback";
-import { getActiveCategories, listPublishedProducts } from "@/features/catalog/storefront";
+import { getActiveCategories, listPublicMarketplaceProducts } from "@/features/catalog/storefront";
 import { publicProductImages } from "@/features/catalog/media";
 import { HomeHero } from "@/features/storefront/components";
 import { SupplierHighlights } from "@/features/suppliers/components/SupplierHighlights";
-import { getFeaturedPlatformListings, PLATFORM_SOURCING_VENDOR_ID } from "@/features/suppliers/listings";
+import { PLATFORM_SOURCING_VENDOR_ID } from "@/features/suppliers/listings";
 import { marketplaceCategories } from "@/features/catalog/marketplace-categories";
 import type { ProductImage, VendorListingDocument } from "@/types/firestore";
 import styles from "../page.module.css";
@@ -20,24 +20,11 @@ function ProductCard({ product, images }: { product: VendorListingDocument; imag
   return <Link className={styles.product} href={`/products/${product.slug}`}><div className={styles.image}>{images[0]?.url ? <Image src={images[0].url} alt={images[0].alt ?? product.title} width={640} height={480} sizes="(max-width: 36rem) 100vw, (max-width: 64rem) 50vw, 25vw" unoptimized /> : <div className={styles.imagePlaceholder}><PackageOpen size={34} aria-hidden="true" /><span>Product image coming soon</span></div>}</div><div className={styles.productBody}><span className={styles.productTag}>{product.brand ?? "BUYLO store"}</span><h3>{product.title}</h3><p>{product.shortDescription ?? product.description}</p><strong>{price?.currency ?? ""} {price ? (price.amountMinor / (price.currency === "JPY" || price.currency === "KRW" ? 1 : 100)).toLocaleString(undefined, { minimumFractionDigits: price.currency === "JPY" || price.currency === "KRW" ? 0 : 2, maximumFractionDigits: price.currency === "JPY" || price.currency === "KRW" ? 0 : 2 }) : ""}</strong></div></Link>;
 }
 
-function uniquePublicProducts(products: VendorListingDocument[]): VendorListingDocument[] {
-  const seen = new Set<string>();
-  return products.filter((product) => {
-    const image = product.images.find((item) => item.isPrimary)?.url ?? product.images[0]?.url ?? product.id;
-    const title = product.title.trim().toLowerCase().replace(/\s+/g, " ");
-    const key = `${title}|${image}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 export default async function ShopPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string }> }) {
   const params = await searchParams;
   await connection();
-  const [products, categories, featuredProducts] = await Promise.all([listPublishedProducts(params.q, params.category), getActiveCategories(), getFeaturedPlatformListings()]);
-  const filteredFeaturedProducts = featuredProducts.filter((product) => !params.category || product.categoryIds.includes(params.category));
-  const publicProducts = uniquePublicProducts([...filteredFeaturedProducts, ...products.filter((product) => product.vendorId !== PLATFORM_SOURCING_VENDOR_ID)]);
+  const [publicProducts, categories] = await Promise.all([listPublicMarketplaceProducts(params.q, params.category), getActiveCategories()]);
+  const featuredProducts = publicProducts.filter((product) => product.vendorId === PLATFORM_SOURCING_VENDOR_ID);
   const productsWithImages = await Promise.all(publicProducts.map(async (product) => ({ product, images: await publicProductImages(product) })));
   const categoryEntries = [...marketplaceCategories.map((category) => ({ id: category.id, name: category.name, count: publicProducts.filter((product) => product.categoryIds.includes(category.id)).length })), ...categories.map((category) => ({ id: category.id, name: category.name, count: publicProducts.filter((product) => product.categoryIds.includes(category.id)).length }))].filter((category, index, all) => category.count > 0 && all.findIndex((item) => item.id === category.id) === index);
 
@@ -53,7 +40,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
     <section className={styles.section} aria-labelledby="categories-title">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Browse the marketplace</p><h2 id="categories-title">Find your next favourite.</h2></div>{categories.length ? <Link href="#catalog" className={styles.textLink}>View all <ArrowRight size={16} aria-hidden="true" /></Link> : null}</div>
       <div className={styles.marketplaceLayout}>
-        <aside className={styles.categoryPanel} aria-label="Shop by category"><strong>Shop by category</strong><Link className={!params.category ? styles.activeCategory : ""} href="/shop">All products <span>{products.length}</span></Link>{categoryEntries.map((category) => <Link className={params.category === category.id ? styles.activeCategory : ""} href={`/shop?category=${encodeURIComponent(category.id)}`} key={category.id}>{category.name} <span>{category.count}</span></Link>)}</aside>
+        <aside className={styles.categoryPanel} aria-label="Shop by category"><strong>Shop by category</strong><Link className={!params.category ? styles.activeCategory : ""} href="/shop">All products <span>{publicProducts.length}</span></Link>{categoryEntries.map((category) => <Link className={params.category === category.id ? styles.activeCategory : ""} href={`/shop?category=${encodeURIComponent(category.id)}`} key={category.id}>{category.name} <span>{category.count}</span></Link>)}</aside>
         <div>{productsWithImages.length ? <div className={styles.grid}>{productsWithImages.slice(0, 8).map(({ product, images }) => <ProductCard product={product} images={images} key={product.id} />)}</div> : <EmptyState title="Products are loading into BUYLO" description="Published products will appear here as the marketplace catalogue is refreshed." />}</div>
       </div>
     </section>

@@ -200,6 +200,9 @@ export interface VendorListingDocument {
     importId?: string;
     syncMode: "manual" | "price-only" | "inventory-only" | "full";
   };
+  supplierVerificationStatus?: "verified" | "stale" | "unverified";
+  supplierDataVersion?: number;
+  supplierVerifiedAt?: FirestoreTimestamp;
   ratingAverage?: number;
   reviewCount?: number;
   createdAt: FirestoreTimestamp;
