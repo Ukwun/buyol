@@ -32,11 +32,11 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
       <div><PackageCheck size={22} aria-hidden="true" /><span><strong>Order updates</strong><small>View your order status in your account</small></span></div>
       <div><MessageCircle size={22} aria-hidden="true" /><span><strong>Message vendors</strong><small>Ask a seller directly about a listing</small></span></div>
     </section>
+    <SupplierHighlights />
     <section className={styles.section} aria-labelledby="categories-title">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Browse the marketplace</p><h2 id="categories-title">Find your next favourite.</h2></div>{categories.length ? <Link href="#catalog" className={styles.textLink}>View all <ArrowRight size={16} aria-hidden="true" /></Link> : null}</div>
       {categories.length ? <div className={styles.categoryGrid}>{categories.slice(0, 8).map((category, index) => <Link className={`${styles.category} ${styles[`category${index % 4}`]}`} href={`/shop?category=${encodeURIComponent(category.id)}`} key={category.id}><span>{category.name.slice(0, 1)}</span><strong>{category.name}</strong><small>Explore now <ArrowRight size={14} aria-hidden="true" /></small></Link>)}</div> : productsWithImages.length ? <div className={styles.grid}>{productsWithImages.slice(0, 8).map(({ product, images }) => <ProductCard product={product} images={images} key={product.id} />)}</div> : <EmptyState title="Categories are coming soon" description="Published products will appear here as BUYLO stores launch." />}
     </section>
-    <SupplierHighlights />
     <section className={styles.section} id="catalog" aria-labelledby="catalog-title">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>BUYLO marketplace</p><h2 id="catalog-title">Made to be discovered.</h2></div><Link href="#catalog" className={styles.textLink}>Browse all <ArrowRight size={16} aria-hidden="true" /></Link></div>
       <form className={styles.filters} method="get"><label className={styles.search}>Search<input name="q" defaultValue={params.q} placeholder="Search products, brands and stores" /></label><label>Category<select name="category" defaultValue={params.category ?? ""}><option value="">All categories</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label><button type="submit">Search</button></form>
