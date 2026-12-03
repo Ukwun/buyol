@@ -1,5 +1,5 @@
-import type { ProductImage, SupplierVariantDocument } from "@/types/firestore";
 import type { Money } from "@/types/money";
+import type { SupplierProduct, SupplierProductVariant } from "@/types/supplier-product";
 import { Ali1688Adapter, AlibabaAdapter, TemuAdapter } from "./providers";
 
 export type SupplierCapability = "productSearch" | "productDetails" | "pricing" | "inventory" | "procurement" | "fulfillment";
@@ -7,18 +7,8 @@ export type SupplierAdapterErrorCode = "not-configured" | "unsupported" | "rate-
 
 export interface SupplierAdapterContext { supplierId: string; credentials?: Record<string, string>; }
 export interface SupplierSearchOptions { page?: number; limit?: number; }
-export interface SupplierProductResult {
-  externalProductId: string;
-  title: string;
-  description?: string;
-  images: ProductImage[];
-  price?: Money;
-  availability: "available" | "unavailable" | "unknown";
-  supplierUrl?: string;
-  variants: SupplierVariantDocument[];
-  metadata?: Record<string, unknown>;
-  websitePrice?: Money;
-}
+export type SupplierProductResult = SupplierProduct;
+export type SupplierVariantResult = SupplierProductVariant;
 export interface SupplierAdapter {
   provider: "1688" | "alibaba" | "temu" | "custom";
   capabilities: readonly SupplierCapability[];

@@ -12,9 +12,9 @@ export function deterministicSupplierProductId(supplierId: string, externalProdu
 export function normalizeSupplierProduct(supplierId: string, result: SupplierProductResult, existingCreatedAt?: Timestamp): SupplierProductDocument {
   const now = Timestamp.now();
   return {
-    id: deterministicSupplierProductId(supplierId, result.externalProductId), supplierId, externalProductId: result.externalProductId,
-    originalTitle: result.title, originalDescription: result.description, sourceImages: result.images, originalPrice: result.price,
-    availability: result.availability, supplierUrl: result.supplierUrl, lastSyncedAt: now, syncStatus: "healthy",
+    id: deterministicSupplierProductId(supplierId, result.supplierProductId), supplierId, externalProductId: result.supplierProductId,
+    originalTitle: result.title, originalDescription: result.description ?? undefined, sourceImages: result.images, originalPrice: result.sourcePrice ?? undefined,
+    availability: result.availability, supplierUrl: result.supplierUrl ?? undefined, lastSyncedAt: now, syncStatus: "healthy",
     createdAt: existingCreatedAt ?? now, updatedAt: now,
   };
 }

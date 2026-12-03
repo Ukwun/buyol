@@ -1,6 +1,6 @@
-import { Timestamp } from "firebase-admin/firestore";
 import { makeMoney, multiplyMoneyByRatio } from "@/lib/money";
-import type { ProductImage, SupplierVariantDocument } from "@/types/firestore";
+import type { ProductImage } from "@/types/firestore";
+import type { SupplierProductVariant } from "@/types/supplier-product";
 import type { Money } from "@/types/money";
 import type { SupplierAdapter, SupplierAdapterContext, SupplierProductResult, SupplierSearchOptions } from "./adapters";
 import { ali1688ProductResponseSchema, alibabaProductResponseSchema, validateSupplierEnvelope } from "./provider-schemas";
@@ -90,7 +90,7 @@ function itemArray(value: unknown): Record<string, unknown>[] {
   return find(value, 0);
 }
 
-function productFrom(raw: Record<string, unknown>, fallbackProvider: string): SupplierProductResult {
+function productFrom(raw: Record<string, unknown>, fallbackProvider: "alibaba" | "1688" | "temu"): SupplierProductResult {
   if (fallbackProvider === "alibaba") alibabaProductResponseSchema.parse(raw);
   if (fallbackProvider === "1688") ali1688ProductResponseSchema.parse(raw);
   const nestedProduct = asRecord(raw.data);
@@ -105,13 +105,16 @@ function productFrom(raw: Record<string, unknown>, fallbackProvider: string): Su
   const url = text(raw.url ?? raw.product_url ?? raw.productUrl ?? raw.detail_url ?? raw.detailUrl ?? raw.promotionURL);
   const available = raw.in_stock === true || ["available", "in_stock", "instock"].includes(String(raw.availability ?? "").toLowerCase());
   const unavailable = raw.in_stock === false || ["unavailable", "out_of_stock", "sold_out"].includes(String(raw.availability ?? "").toLowerCase());
-  const variants: SupplierVariantDocument[] = [];
+  const variants: SupplierProductVariant[] = [];
   const rawVariants = Array.isArray(raw.variants) ? raw.variants : Array.isArray(raw.options) ? raw.options : [];
   rawVariants.forEach((variant, index) => {
     const item = asRecord(variant);
-    variants.push({ id: text(item.id ?? item.variant_id ?? item.sku) ?? `variant-${index + 1}`, externalVariantId: text(item.variant_id ?? item.id ?? item.sku) ?? `variant-${index + 1}`, title: sanitizeCustomerText(item.title ?? item.name), attributes: asRecord(item.attributes) as Record<string, string>, sourceSku: text(item.sku), price: moneyFrom(item.price, item.currency ?? currency), availability: item.in_stock === false ? "unavailable" : "unknown", updatedAt: Timestamp.now() });
+    const variantId = text(item.id ?? item.variant_id ?? item.sku) ?? `variant-${index + 1}`;
+    const variantName = sanitizeCustomerText(item.title ?? item.name) ?? variantId;
+    const options = Array.isArray(item.options) ? item.options.filter((option): option is string => typeof option === "string") : [];
+    variants.push({ id: variantId, externalVariantId: text(item.variant_id ?? item.id ?? item.sku) ?? variantId, name: variantName, options, attributes: asRecord(item.attributes) as Record<string, string>, sourceSku: text(item.sku), price: moneyFrom(item.price, item.currency ?? currency), available: item.in_stock === false ? false : item.in_stock === true ? true : undefined });
   });
-  return { externalProductId: id || url || title, title, description: sanitizeCustomerText(raw.description), images: imageList(raw.images ?? raw.image_urls ?? raw.image_url ?? raw.offerPicUrl ?? raw.odPicUrl ?? raw.pic_url), price, websitePrice: price ? calculateWebsitePrice(price) : undefined, availability: available ? "available" : unavailable ? "unavailable" : "unknown", supplierUrl: url, variants, metadata: { provider: fallbackProvider, original: raw } };
+  return { supplier: fallbackProvider, supplierProductId: id || url || title, title, description: sanitizeCustomerText(raw.description) ?? null, images: imageList(raw.images ?? raw.image_urls ?? raw.image_url ?? raw.offerPicUrl ?? raw.odPicUrl ?? raw.pic_url), sourcePrice: price ?? null, availability: available ? "available" : unavailable ? "unavailable" : "unknown", supplierUrl: url ?? null, variants, lastFetchedAt: new Date().toISOString(), websitePrice: price ? calculateWebsitePrice(price) : undefined, metadata: { provider: fallbackProvider, original: raw } };
 }
 
 export function calculateWebsitePrice(price: Money): Money {

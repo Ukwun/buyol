@@ -22,10 +22,10 @@ export async function GET(request: Request) {
     const getProduct = adapter.getProduct;
     const canonicalResults = await Promise.all(results.slice(0, Math.min(input.limit, 8)).map(async (result) => {
       try {
-        const reference = input.supplier === "alibaba" ? result.supplierUrl : result.externalProductId;
+        const reference = input.supplier === "alibaba" ? result.supplierUrl : result.supplierProductId;
         if (!reference) return null;
         const detail = await getProduct({ supplierId: input.supplier }, reference);
-        const canonical = { ...detail, externalProductId: detail.externalProductId || result.externalProductId, supplierUrl: detail.supplierUrl ?? result.supplierUrl, price: detail.price ?? result.price, variants: detail.variants.length ? detail.variants : result.variants };
+        const canonical = { ...detail, supplierProductId: detail.supplierProductId || result.supplierProductId, supplierUrl: detail.supplierUrl ?? result.supplierUrl, sourcePrice: detail.sourcePrice ?? result.sourcePrice, variants: detail.variants.length ? detail.variants : result.variants };
         const tokens = input.q.toLowerCase().split(/\s+/).filter((token) => token.length > 2);
         const searchable = `${canonical.title} ${canonical.description ?? ""}`.toLowerCase();
         return tokens.some((token) => searchable.includes(token)) && isPublishableSupplierProduct(canonical) ? canonical : null;
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
     const listings = persisted.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
     const start = (input.page - 1) * input.limit;
     const pagedResults = input.supplier === "temu" ? listings.slice(start, start + input.limit) : listings.slice(0, input.limit);
-    return NextResponse.json({ query: input.q, page: input.page, limit: input.limit, results: pagedResults.map((listing) => ({ externalProductId: listing.id, listingId: listing.id, listingSlug: listing.slug, title: listing.title, description: listing.description, images: listing.images, price: listing.sellingPrice, websitePrice: listing.sellingPrice, availability: "available", variants: listing.variantSummaries })), hasMore: input.supplier === "temu" ? listings.length > start + input.limit : listings.length >= input.limit });
+    return NextResponse.json({ query: input.q, page: input.page, limit: input.limit, results: pagedResults.map((listing) => ({ supplierProductId: listing.supplierSource?.supplierProductId ?? listing.id, listingId: listing.id, listingSlug: listing.slug, title: listing.title, description: listing.description, images: listing.images, sourcePrice: undefined, websitePrice: listing.sellingPrice, availability: "available", variants: listing.variantSummaries })), hasMore: input.supplier === "temu" ? listings.length > start + input.limit : listings.length >= input.limit });
   } catch (error) {
     const status = error instanceof z.ZodError ? 400 : error instanceof Error && error.message.startsWith("Too many") ? 429 : 502;
     return NextResponse.json({ error: error instanceof Error ? error.message : "Supplier search failed." }, { status });

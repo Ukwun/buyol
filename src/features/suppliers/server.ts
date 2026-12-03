@@ -39,7 +39,7 @@ export async function importSupplierProduct(userId: string, vendorId: string, su
     transaction.set(importRef, importRecord, { merge: true });
     result.variants.forEach((variant) => {
       const variantRef = productRef.collection("variants").doc(variant.id);
-      transaction.set(variantRef, variant, { merge: true });
+      transaction.set(variantRef, { id: variant.id, externalVariantId: variant.externalVariantId, title: variant.name, attributes: variant.attributes, sourceSku: variant.sourceSku, price: variant.price, availability: variant.available === false ? "unavailable" : variant.available === true ? "available" : "unknown", updatedAt: now }, { merge: true });
     });
   });
   return { product: normalized, importRecord };
