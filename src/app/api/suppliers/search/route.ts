@@ -17,7 +17,19 @@ export async function GET(request: Request) {
     assertSupplierCapability(adapter, "productSearch");
     if (!adapter.searchProducts) return NextResponse.json({ error: "Supplier search is unavailable." }, { status: 501 });
     const results = await adapter.searchProducts({ supplierId: input.supplier }, input.q, input);
-    const persisted = await Promise.allSettled(results.map((result) => ensurePlatformSupplierListing(input.supplier, result, marketplaceCategoryIds(input.q))));
+    assertSupplierCapability(adapter, "productDetails");
+    const canonicalResults = await Promise.all(results.map(async (result) => {
+      if (!adapter.getProduct) return result;
+      try {
+        const reference = input.supplier === "alibaba" ? result.supplierUrl ?? result.externalProductId : result.externalProductId;
+        const detail = await adapter.getProduct({ supplierId: input.supplier }, reference);
+        if (!detail.images.length || !detail.title.trim()) return result;
+        return { ...result, ...detail, externalProductId: result.externalProductId, supplierUrl: detail.supplierUrl ?? result.supplierUrl, metadata: { ...result.metadata, ...detail.metadata, canonicalDetail: true } };
+      } catch {
+        return result;
+      }
+    }));
+    const persisted = await Promise.allSettled(canonicalResults.map((result) => ensurePlatformSupplierListing(input.supplier, result, marketplaceCategoryIds(result.title))));
     const listings = persisted.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
     const start = (input.page - 1) * input.limit;
     const pagedResults = input.supplier === "temu" ? listings.slice(start, start + input.limit) : listings.slice(0, input.limit);
