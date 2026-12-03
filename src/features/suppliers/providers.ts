@@ -96,7 +96,7 @@ function productFrom(raw: Record<string, unknown>, fallbackProvider: "alibaba" |
   const nestedProduct = asRecord(raw.data);
   if (Object.keys(nestedProduct).length) raw = { ...raw, ...nestedProduct };
   const id = text(raw.product_id ?? raw.productId ?? raw.id ?? raw.offer_id ?? raw.offerId ?? raw.item_id) ?? "";
-  const title = sanitizeCustomerText(raw.title ?? raw.name ?? raw.subject) ?? "Featured BUYLO product";
+  const title = sanitizeCustomerText(raw.title ?? raw.name ?? raw.subject) ?? "";
   const fallbackCurrency = fallbackProvider === "1688" ? "CNY" : undefined;
   const priceInfo = asRecord(raw.priceInfo);
   const currency = text(raw.currency ?? raw.price_currency ?? asRecord(raw.price).currency) ?.toUpperCase() ?? fallbackCurrency;
@@ -114,7 +114,7 @@ function productFrom(raw: Record<string, unknown>, fallbackProvider: "alibaba" |
     const options = Array.isArray(item.options) ? item.options.filter((option): option is string => typeof option === "string") : [];
     variants.push({ id: variantId, externalVariantId: text(item.variant_id ?? item.id ?? item.sku) ?? variantId, name: variantName, options, attributes: asRecord(item.attributes) as Record<string, string>, sourceSku: text(item.sku), price: moneyFrom(item.price, item.currency ?? currency), available: item.in_stock === false ? false : item.in_stock === true ? true : undefined });
   });
-  return { supplier: fallbackProvider, supplierProductId: id || url || title, title, description: sanitizeCustomerText(raw.description) ?? null, images: imageList(raw.images ?? raw.image_urls ?? raw.image_url ?? raw.offerPicUrl ?? raw.odPicUrl ?? raw.pic_url), sourcePrice: price ?? null, availability: available ? "available" : unavailable ? "unavailable" : "unknown", supplierUrl: url ?? null, variants, lastFetchedAt: new Date().toISOString(), websitePrice: price ? calculateWebsitePrice(price) : undefined, metadata: { provider: fallbackProvider, original: raw } };
+  return { supplier: fallbackProvider, supplierProductId: id, title, description: sanitizeCustomerText(raw.description) ?? null, images: imageList(raw.images ?? raw.image_urls ?? raw.image_url ?? raw.offerPicUrl ?? raw.odPicUrl ?? raw.pic_url), sourcePrice: price ?? null, availability: available ? "available" : unavailable ? "unavailable" : "unknown", supplierUrl: url ?? null, variants, lastFetchedAt: new Date().toISOString(), websitePrice: price ? calculateWebsitePrice(price) : undefined, metadata: { provider: fallbackProvider, original: raw } };
 }
 
 export function calculateWebsitePrice(price: Money): Money {
