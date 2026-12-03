@@ -34,12 +34,15 @@ function customerSellingPrice(price: NonNullable<SupplierProductResult["price"]>
 const featuredQueries = ["smart watch", "wireless headphones", "sneakers shoes", "home decor", "beauty accessories", "travel backpack", "kitchen organizer"];
 
 export async function getFeaturedPlatformListings(): Promise<VendorListingDocument[]> {
-  const adapter = resolveSupplierAdapter("1688");
-  if (!adapter?.isConfigured() || !adapter.searchProducts) return [];
   const queries = [...featuredQueries].sort(() => Math.random() - 0.5).slice(0, 4);
-  const results = await Promise.allSettled(queries.map((query) => adapter.searchProducts!({ supplierId: "1688" }, query, { limit: 4 })));
+  const providerQueries = ["1688", "alibaba"].flatMap((provider) => queries.slice(0, provider === "1688" ? 2 : 2).map((query) => ({ provider, query })));
+  const results = await Promise.allSettled(providerQueries.map(async ({ provider, query }) => {
+    const adapter = resolveSupplierAdapter(provider);
+    if (!adapter?.isConfigured() || !adapter.searchProducts) return [];
+    return adapter.searchProducts({ supplierId: provider }, query, { limit: 4 });
+  }));
   const supplierResults = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
-  const listings = await Promise.allSettled(supplierResults.map((result) => ensurePlatformSupplierListing("1688", result, marketplaceCategoryIds(result.title))));
+  const listings = await Promise.allSettled(supplierResults.map((result) => ensurePlatformSupplierListing(String(result.metadata?.provider ?? "1688"), result, marketplaceCategoryIds(result.title))));
   return [...new Map(listings.flatMap((result) => result.status === "fulfilled" && result.value ? [[result.value.id, result.value] as const] : [])).values()]
     .sort(() => Math.random() - 0.5)
     .slice(0, 12);
