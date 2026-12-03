@@ -8,6 +8,7 @@ import { getActiveCategories, listPublishedProducts } from "@/features/catalog/s
 import { publicProductImages } from "@/features/catalog/media";
 import { HomeHero } from "@/features/storefront/components";
 import { SupplierHighlights } from "@/features/suppliers/components/SupplierHighlights";
+import { getFeaturedPlatformListings, PLATFORM_SOURCING_VENDOR_ID } from "@/features/suppliers/listings";
 import { marketplaceCategories } from "@/features/catalog/marketplace-categories";
 import type { ProductImage, VendorListingDocument } from "@/types/firestore";
 import styles from "../page.module.css";
@@ -22,9 +23,11 @@ function ProductCard({ product, images }: { product: VendorListingDocument; imag
 export default async function ShopPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string }> }) {
   const params = await searchParams;
   await connection();
-  const [products, categories] = await Promise.all([listPublishedProducts(params.q, params.category), getActiveCategories()]);
-  const productsWithImages = await Promise.all(products.map(async (product) => ({ product, images: await publicProductImages(product) })));
-  const categoryEntries = [...marketplaceCategories.map((category) => ({ id: category.id, name: category.name, count: products.filter((product) => product.categoryIds.includes(category.id)).length })), ...categories.map((category) => ({ id: category.id, name: category.name, count: products.filter((product) => product.categoryIds.includes(category.id)).length }))].filter((category, index, all) => category.count > 0 && all.findIndex((item) => item.id === category.id) === index);
+  const [products, categories, featuredProducts] = await Promise.all([listPublishedProducts(params.q, params.category), getActiveCategories(), getFeaturedPlatformListings()]);
+  const filteredFeaturedProducts = featuredProducts.filter((product) => !params.category || product.categoryIds.includes(params.category));
+  const publicProducts = [...filteredFeaturedProducts, ...products.filter((product) => product.vendorId !== PLATFORM_SOURCING_VENDOR_ID)];
+  const productsWithImages = await Promise.all(publicProducts.map(async (product) => ({ product, images: await publicProductImages(product) })));
+  const categoryEntries = [...marketplaceCategories.map((category) => ({ id: category.id, name: category.name, count: publicProducts.filter((product) => product.categoryIds.includes(category.id)).length })), ...categories.map((category) => ({ id: category.id, name: category.name, count: publicProducts.filter((product) => product.categoryIds.includes(category.id)).length }))].filter((category, index, all) => category.count > 0 && all.findIndex((item) => item.id === category.id) === index);
 
   return <div className={styles.page}>
     <HomeHero />
@@ -34,7 +37,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
       <div><PackageCheck size={22} aria-hidden="true" /><span><strong>Order updates</strong><small>View your order status in your account</small></span></div>
       <div><MessageCircle size={22} aria-hidden="true" /><span><strong>Message vendors</strong><small>Ask a seller directly about a listing</small></span></div>
     </section>
-    <SupplierHighlights />
+    <SupplierHighlights products={featuredProducts} />
     <section className={styles.section} aria-labelledby="categories-title">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Browse the marketplace</p><h2 id="categories-title">Find your next favourite.</h2></div>{categories.length ? <Link href="#catalog" className={styles.textLink}>View all <ArrowRight size={16} aria-hidden="true" /></Link> : null}</div>
       <div className={styles.marketplaceLayout}>

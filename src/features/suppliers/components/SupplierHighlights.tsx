@@ -1,7 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, ShoppingBag } from "lucide-react";
-import { getFeaturedPlatformListings } from "@/features/suppliers/listings";
 import { productImageUrl } from "@/features/catalog/image-url";
 import type { VendorListingDocument } from "@/types/firestore";
 import styles from "./SupplierHighlights.module.css";
@@ -15,8 +14,7 @@ function imageUrl(product: VendorListingDocument): string | undefined {
   return productImageUrl(source);
 }
 
-export async function SupplierHighlights() {
-  const products = await getFeaturedPlatformListings();
+export async function SupplierHighlights({ products }: { products: VendorListingDocument[] }) {
   return <section className={styles.section} aria-labelledby="supplier-highlights-title">
     <div className={styles.heading}>
       <div><p className={styles.eyebrow}>Fresh picks</p><h2 id="supplier-highlights-title">Find something made for you.</h2><p>Discover a changing selection of BUYLO products across fashion, electronics, home, beauty and more.</p></div>
