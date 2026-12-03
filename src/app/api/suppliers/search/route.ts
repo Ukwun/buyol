@@ -7,6 +7,10 @@ import { marketplaceCategoryIds } from "@/features/catalog/marketplace-categorie
 
 const querySchema = z.object({ supplier: z.enum(["alibaba", "1688", "temu"]), q: z.string().trim().min(2).max(120), page: z.coerce.number().int().min(1).max(25).default(1), limit: z.coerce.number().int().min(1).max(40).default(20) });
 
+async function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
+  return Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("Supplier detail timed out.")), milliseconds))]);
+}
+
 export async function GET(request: Request) {
   try {
     const input = querySchema.parse(Object.fromEntries(new URL(request.url).searchParams));
@@ -22,7 +26,7 @@ export async function GET(request: Request) {
       if (!adapter.getProduct) return result;
       try {
         const reference = input.supplier === "alibaba" ? result.supplierUrl ?? result.externalProductId : result.externalProductId;
-        const detail = await adapter.getProduct({ supplierId: input.supplier }, reference);
+        const detail = await withTimeout(adapter.getProduct({ supplierId: input.supplier }, reference), 3_000);
         if (!detail.images.length || !detail.title.trim()) return result;
         return {
           ...result,
