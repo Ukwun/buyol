@@ -3,9 +3,10 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { Timestamp } from "firebase-admin/firestore";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
+import { makeMoney } from "@/lib/money";
 import { supplierProductSchema, vendorListingSchema } from "@/features/schemas";
 import { deterministicSupplierProductId, normalizeSupplierProduct } from "./normalization";
-import { calculateWebsitePrice } from "./providers";
+import { calculateWebsitePrice, sanitizeCustomerText } from "./providers";
 import type { SupplierProductResult } from "./adapters";
 import type { VendorListingDocument } from "@/types/firestore";
 
@@ -17,10 +18,20 @@ function withoutUndefined<T>(value: T): T {
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([, entry]) => entry !== undefined).map(([key, entry]) => [key, withoutUndefined(entry)])) as T;
   return value;
 }
+function customerSellingPrice(price: NonNullable<SupplierProductResult["price"]>): NonNullable<SupplierProductResult["price"]> {
+  const markedUp = calculateWebsitePrice(price);
+  const numerator = process.env.BUYLO_CNY_NGN_RATE_NUMERATOR;
+  const denominator = process.env.BUYLO_CNY_NGN_RATE_DENOMINATOR;
+  if (markedUp.currency !== "CNY" || !numerator || !denominator || !/^\d+$/.test(numerator) || !/^\d+$/.test(denominator) || BigInt(denominator) === 0n) return markedUp;
+  const value = (BigInt(markedUp.amountMinor) * BigInt(numerator) + BigInt(denominator) / 2n) / BigInt(denominator);
+  const amountMinor = Number(value);
+  if (!Number.isSafeInteger(amountMinor)) throw new Error("Configured exchange rate exceeds safe money limits.");
+  return makeMoney(amountMinor, "NGN");
+}
 export async function ensurePlatformSupplierListing(provider: string, result: SupplierProductResult): Promise<VendorListingDocument | null> {
   if (result.availability === "unavailable") return null;
-  const price = result.price ? calculateWebsitePrice(result.price) : undefined;
-  const variantSummaries = result.variants.flatMap((variant) => variant.price ? [{ id: variant.id, title: variant.title ?? variant.externalVariantId, sku: variant.sourceSku ?? `BUYLO-${variant.id}`, price: calculateWebsitePrice(variant.price) }] : []);
+  const price = result.price ? customerSellingPrice(result.price) : undefined;
+  const variantSummaries = result.variants.flatMap((variant) => variant.price ? [{ id: variant.id, title: sanitizeCustomerText(variant.title ?? variant.externalVariantId) ?? "Available option", sku: variant.sourceSku ?? `BUYLO-${variant.id}`, price: customerSellingPrice(variant.price) }] : []);
   if (!price && !variantSummaries.length) return null;
   const db = getFirebaseAdminFirestore();
   const productId = `source_${createHash("sha256").update(`${provider}:${result.externalProductId}`).digest("hex").slice(0, 40)}`;
@@ -38,7 +49,7 @@ export async function ensurePlatformSupplierListing(provider: string, result: Su
     transaction.set(db.collection("supplierProducts").doc(supplierProductId), withoutUndefined({ ...supplierProduct, id: undefined }), { merge: true });
     transaction.set(sourceRef, withoutUndefined({ id: productId, provider, supplierProductId, externalProductId: result.externalProductId, supplierUrl: result.supplierUrl, lastSyncedAt: now, originalPrice: result.price, status: "active", updatedAt: now }), { merge: true });
     transaction.set(productRef, withoutUndefined({ ...listing, id: undefined }), { merge: true });
-    result.variants.forEach((variant) => transaction.set(productRef.collection("variants").doc(variant.id), withoutUndefined({ sku: variant.sourceSku ?? `BUYLO-${variant.id}`, title: variant.title ?? variant.externalVariantId, attributes: variant.attributes, sellingPrice: variant.price ? calculateWebsitePrice(variant.price) : price, status: variant.availability === "unavailable" ? "inactive" : "active", createdAt: now, updatedAt: now }), { merge: true }));
+    result.variants.forEach((variant) => transaction.set(productRef.collection("variants").doc(variant.id), withoutUndefined({ sku: variant.sourceSku ?? `BUYLO-${variant.id}`, title: sanitizeCustomerText(variant.title ?? variant.externalVariantId) ?? "Available option", attributes: variant.attributes, sellingPrice: variant.price ? customerSellingPrice(variant.price) : price, status: variant.availability === "unavailable" ? "inactive" : "active", createdAt: now, updatedAt: now }), { merge: true }));
   });
   return listing;
 }

@@ -18,6 +18,17 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+export function sanitizeCustomerText(value: unknown): string | undefined {
+  const valueText = text(value);
+  if (!valueText) return undefined;
+  const cleaned = valueText
+    .replace(/[\u3400-\u9fff\uF900-\uFAFF]/g, " ")
+    .replace(/[^\x20-\x7E]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || undefined;
+}
+
 function decimalToMinor(value: unknown, currency: string | undefined): Money | undefined {
   const raw = typeof value === "number" && Number.isFinite(value) ? String(value) : text(value);
   if (!raw || !currency) return undefined;
@@ -82,7 +93,7 @@ function productFrom(raw: Record<string, unknown>, fallbackProvider: string): Su
   const nestedProduct = asRecord(raw.data);
   if (Object.keys(nestedProduct).length) raw = { ...raw, ...nestedProduct };
   const id = text(raw.product_id ?? raw.productId ?? raw.id ?? raw.offer_id ?? raw.offerId ?? raw.item_id) ?? "";
-  const title = text(raw.title ?? raw.name ?? raw.subject) ?? "Untitled supplier product";
+  const title = sanitizeCustomerText(raw.title ?? raw.name ?? raw.subject) ?? "Featured BUYLO product";
   const fallbackCurrency = fallbackProvider === "1688" ? "CNY" : undefined;
   const priceInfo = asRecord(raw.priceInfo);
   const currency = text(raw.currency ?? raw.price_currency ?? asRecord(raw.price).currency) ?.toUpperCase() ?? fallbackCurrency;
@@ -95,9 +106,9 @@ function productFrom(raw: Record<string, unknown>, fallbackProvider: string): Su
   const rawVariants = Array.isArray(raw.variants) ? raw.variants : Array.isArray(raw.options) ? raw.options : [];
   rawVariants.forEach((variant, index) => {
     const item = asRecord(variant);
-    variants.push({ id: text(item.id ?? item.variant_id ?? item.sku) ?? `variant-${index + 1}`, externalVariantId: text(item.variant_id ?? item.id ?? item.sku) ?? `variant-${index + 1}`, title: text(item.title ?? item.name), attributes: asRecord(item.attributes) as Record<string, string>, sourceSku: text(item.sku), price: moneyFrom(item.price, item.currency ?? currency), availability: item.in_stock === false ? "unavailable" : "unknown", updatedAt: Timestamp.now() });
+    variants.push({ id: text(item.id ?? item.variant_id ?? item.sku) ?? `variant-${index + 1}`, externalVariantId: text(item.variant_id ?? item.id ?? item.sku) ?? `variant-${index + 1}`, title: sanitizeCustomerText(item.title ?? item.name), attributes: asRecord(item.attributes) as Record<string, string>, sourceSku: text(item.sku), price: moneyFrom(item.price, item.currency ?? currency), availability: item.in_stock === false ? "unavailable" : "unknown", updatedAt: Timestamp.now() });
   });
-  return { externalProductId: id || url || title, title, description: text(raw.description), images: imageList(raw.images ?? raw.image_urls ?? raw.image_url ?? raw.offerPicUrl ?? raw.odPicUrl ?? raw.pic_url), price, websitePrice: price ? calculateWebsitePrice(price) : undefined, availability: available ? "available" : unavailable ? "unavailable" : "unknown", supplierUrl: url, variants, metadata: { provider: fallbackProvider, original: raw } };
+  return { externalProductId: id || url || title, title, description: sanitizeCustomerText(raw.description), images: imageList(raw.images ?? raw.image_urls ?? raw.image_url ?? raw.offerPicUrl ?? raw.odPicUrl ?? raw.pic_url), price, websitePrice: price ? calculateWebsitePrice(price) : undefined, availability: available ? "available" : unavailable ? "unavailable" : "unknown", supplierUrl: url, variants, metadata: { provider: fallbackProvider, original: raw } };
 }
 
 export function calculateWebsitePrice(price: Money): Money {

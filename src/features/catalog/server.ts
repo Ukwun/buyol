@@ -1,5 +1,7 @@
 import "server-only";
 
+import { sanitizeCustomerText } from "@/features/suppliers/providers";
+
 import { Timestamp } from "firebase-admin/firestore";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
 import { hasVendorPermission } from "@/lib/permissions";
@@ -146,7 +148,11 @@ export async function moderateVendorProduct(adminUserId: string, productId: stri
 
 export async function listPublishedProducts(search?: string, categoryId?: string): Promise<VendorListingDocument[]> {
   const snapshot = await getFirebaseAdminFirestore().collection("products").where("publicationStatus", "==", "published").orderBy("publishedAt", "desc").limit(60).get();
-  const products = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as VendorListingDocument));
+  const products = snapshot.docs.map((doc) => {
+    const data = doc.data() as VendorListingDocument;
+    if (data.vendorId !== "buylo-platform-sourcing") return { ...data, id: doc.id };
+    return { ...data, id: doc.id, title: sanitizeCustomerText(data.title) ?? "Featured BUYLO product", description: sanitizeCustomerText(data.description) ?? "Discover this product through BUYLO.", shortDescription: sanitizeCustomerText(data.shortDescription), variantSummaries: data.variantSummaries.map((variant) => ({ ...variant, title: sanitizeCustomerText(variant.title) ?? "Available option" })) };
+  });
   const storeSnapshots = await Promise.all([...new Set(products.map((product) => product.vendorId))].map((vendorId) => getFirebaseAdminFirestore().collection("vendorStores").doc(vendorId).get()));
   const activeVendors = new Set(storeSnapshots.filter((snapshot) => snapshot.exists && snapshot.data()?.status === "active").map((snapshot) => snapshot.id));
   const normalizedSearch = search?.trim().toLowerCase();
@@ -156,7 +162,8 @@ export async function listPublishedProducts(search?: string, categoryId?: string
 export async function getPublishedProductBySlug(slug: string): Promise<VendorListingDocument | null> {
   const snapshot = await getFirebaseAdminFirestore().collection("products").where("slug", "==", slug).where("publicationStatus", "==", "published").limit(1).get();
   if (snapshot.empty) return null;
-  const product = { id: snapshot.docs[0].id, ...snapshot.docs[0].data() } as VendorListingDocument;
+  const data = snapshot.docs[0].data() as VendorListingDocument;
+  const product = (data.vendorId === "buylo-platform-sourcing" ? { ...data, id: snapshot.docs[0].id, title: sanitizeCustomerText(data.title) ?? "Featured BUYLO product", description: sanitizeCustomerText(data.description) ?? "Discover this product through BUYLO.", shortDescription: sanitizeCustomerText(data.shortDescription), variantSummaries: data.variantSummaries.map((variant) => ({ ...variant, title: sanitizeCustomerText(variant.title) ?? "Available option" })) } : { ...data, id: snapshot.docs[0].id }) as VendorListingDocument;
   const store = await getFirebaseAdminFirestore().collection("vendorStores").doc(product.vendorId).get();
   return store.exists && store.data()?.status === "active" ? product : null;
 }
