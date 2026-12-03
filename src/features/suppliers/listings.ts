@@ -8,7 +8,6 @@ import { supplierProductSchema, vendorListingSchema } from "@/features/schemas";
 import { marketplaceCategoryIds } from "@/features/catalog/marketplace-categories";
 import { deterministicSupplierProductId, normalizeSupplierProduct } from "./normalization";
 import { calculateWebsitePrice, sanitizeCustomerText } from "./providers";
-import { resolveSupplierAdapter } from "./adapters";
 import type { SupplierProductResult } from "./adapters";
 import type { VendorListingDocument } from "@/types/firestore";
 
@@ -31,21 +30,21 @@ function customerSellingPrice(price: NonNullable<SupplierProductResult["price"]>
   return makeMoney(amountMinor, "NGN");
 }
 
-const featuredQueries = ["smart watch", "wireless headphones", "sneakers shoes", "home decor", "beauty accessories", "travel backpack", "kitchen organizer"];
-
 export async function getFeaturedPlatformListings(): Promise<VendorListingDocument[]> {
-  const queries = [...featuredQueries].sort(() => Math.random() - 0.5).slice(0, 4);
-  const providerQueries = ["1688", "alibaba"].flatMap((provider) => queries.slice(0, provider === "1688" ? 2 : 2).map((query) => ({ provider, query })));
-  const results = await Promise.allSettled(providerQueries.map(async ({ provider, query }) => {
-    const adapter = resolveSupplierAdapter(provider);
-    if (!adapter?.isConfigured() || !adapter.searchProducts) return [];
-    return adapter.searchProducts({ supplierId: provider }, query, { limit: 4 });
-  }));
-  const supplierResults = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
-  const listings = await Promise.allSettled(supplierResults.map((result) => ensurePlatformSupplierListing(String(result.metadata?.provider ?? "1688"), result, marketplaceCategoryIds(result.title))));
-  return [...new Map(listings.flatMap((result) => result.status === "fulfilled" && result.value ? [[result.value.id, result.value] as const] : [])).values()]
-    .sort(() => Math.random() - 0.5)
-    .slice(0, 12);
+  const snapshot = await getFirebaseAdminFirestore().collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
+  const candidates = snapshot.docs.map((doc) => {
+    const data = doc.data() as VendorListingDocument;
+    const title = sanitizeCustomerText(data.title) ?? "Featured BUYLO product";
+    return { ...data, id: doc.id, title, description: sanitizeCustomerText(data.description) ?? "Discover this product through BUYLO.", shortDescription: sanitizeCustomerText(data.shortDescription), categoryIds: data.categoryIds.length ? data.categoryIds : marketplaceCategoryIds(title), variantSummaries: data.variantSummaries.map((variant) => ({ ...variant, title: sanitizeCustomerText(variant.title) ?? "Available option" })) };
+  }).filter((product) => product.publicationStatus === "published" && product.images.some((image) => image.url));
+  const unique = [...new Map(candidates.flatMap((product) => { const image = product.images.find((item) => item.isPrimary)?.url ?? product.images[0]?.url; return image ? [[image, product] as const] : []; })).values()];
+  const categoryOrder = [...new Set(unique.flatMap((product) => product.categoryIds))].sort(() => Math.random() - 0.5);
+  const selected: VendorListingDocument[] = [];
+  for (const categoryId of categoryOrder) {
+    const match = unique.filter((product) => product.categoryIds.includes(categoryId) && !selected.some((item) => item.id === product.id)).sort(() => Math.random() - 0.5)[0];
+    if (match) selected.push(match);
+  }
+  return [...selected, ...unique.filter((product) => !selected.some((item) => item.id === product.id)).sort(() => Math.random() - 0.5)].slice(0, 12);
 }
 
 export async function ensurePlatformSupplierListing(provider: string, result: SupplierProductResult, categoryIds = marketplaceCategoryIds(`${result.title} ${result.description ?? ""}`)): Promise<VendorListingDocument | null> {
