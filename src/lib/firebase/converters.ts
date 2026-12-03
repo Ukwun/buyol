@@ -3,7 +3,7 @@ import type {
   AuditLogDocument, CartDocument, CartItemDocument, CategoryDocument, CommissionDocument, DisputeDocument, FulfillmentAddressDocument,
   InventoryDocument, InventoryReservationDocument, InventoryAdjustmentDocument, ParentOrderDocument, PaymentAttemptDocument, PaymentEventDocument, ProductImportDocument,
   NotificationDocument, PromotionDocument, RefundDocument, ReviewDocument, SettlementDocument, SettlementEntryDocument, ShipmentDocument, SupplierDocument,
-  SupplierPriceDocument, SupplierProductDocument, SupplierVariantDocument, SupportTicketDocument, UserDocument, VendorListingDocument,
+  SupplierPriceDocument, SupplierProductDocument, SupplierVariantDocument, SourcingRequestDocument, SupportTicketDocument, UserDocument, VendorListingDocument,
   VendorMembershipDocument, VendorOrderDocument, VendorStoreDocument, VendorVariantDocument, WishlistItemDocument, VendorApplicationDocument, VendorVerificationDocument, PaymentReconciliationExceptionDocument,
 } from "@/types/firestore";
 
@@ -33,6 +33,7 @@ export const supplierProductConverter = createDocumentConverter<SupplierProductD
 export const supplierVariantConverter = createDocumentConverter<SupplierVariantDocument>();
 export const productImportConverter = createDocumentConverter<ProductImportDocument>();
 export const supplierPriceConverter = createDocumentConverter<SupplierPriceDocument>();
+export const sourcingRequestConverter = createDocumentConverter<SourcingRequestDocument>();
 export const inventoryConverter = createDocumentConverter<InventoryDocument>();
 export const inventoryAdjustmentConverter = createDocumentConverter<InventoryAdjustmentDocument>();
 export const inventoryReservationConverter = createDocumentConverter<InventoryReservationDocument>();

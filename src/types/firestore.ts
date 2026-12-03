@@ -279,6 +279,21 @@ export interface ProductImportDocument {
   completedAt?: FirestoreTimestamp;
 }
 
+export interface SourcingRequestDocument {
+  id: string;
+  customerId: string;
+  supplier: "1688" | "alibaba" | "temu";
+  externalProductId: string;
+  supplierUrl?: string;
+  selectedVariantId?: string;
+  quantity: number;
+  supplierPriceSnapshot?: Money;
+  websitePriceSnapshot?: Money;
+  status: "requested" | "reviewing" | "procurement_pending" | "procured" | "unavailable" | "cancelled";
+  createdAt: FirestoreTimestamp;
+  updatedAt: FirestoreTimestamp;
+}
+
 export interface SupplierPriceDocument {
   id: string;
   supplierId: string;
