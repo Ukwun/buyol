@@ -3,6 +3,7 @@ import { z } from "zod";
 import { assertRateLimit } from "@/lib/security/rate-limit";
 import { assertSupplierCapability, resolveSupplierAdapter } from "@/features/suppliers/adapters";
 import { ensurePlatformSupplierListing } from "@/features/suppliers/listings";
+import { marketplaceCategoryIds } from "@/features/catalog/marketplace-categories";
 
 const querySchema = z.object({ supplier: z.enum(["alibaba", "1688", "temu"]), q: z.string().trim().min(2).max(120), page: z.coerce.number().int().min(1).max(25).default(1), limit: z.coerce.number().int().min(1).max(40).default(20) });
 
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
     assertSupplierCapability(adapter, "productSearch");
     if (!adapter.searchProducts) return NextResponse.json({ error: "Supplier search is unavailable." }, { status: 501 });
     const results = await adapter.searchProducts({ supplierId: input.supplier }, input.q, input);
-    const persisted = await Promise.allSettled(results.map((result) => ensurePlatformSupplierListing(input.supplier, result)));
+    const persisted = await Promise.allSettled(results.map((result) => ensurePlatformSupplierListing(input.supplier, result, marketplaceCategoryIds(input.q))));
     const listings = persisted.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
     const start = (input.page - 1) * input.limit;
     const pagedResults = input.supplier === "temu" ? listings.slice(start, start + input.limit) : listings.slice(0, input.limit);

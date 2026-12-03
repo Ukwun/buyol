@@ -5,6 +5,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
 import { makeMoney } from "@/lib/money";
 import { supplierProductSchema, vendorListingSchema } from "@/features/schemas";
+import { marketplaceCategoryIds } from "@/features/catalog/marketplace-categories";
 import { deterministicSupplierProductId, normalizeSupplierProduct } from "./normalization";
 import { calculateWebsitePrice, sanitizeCustomerText } from "./providers";
 import { resolveSupplierAdapter } from "./adapters";
@@ -30,7 +31,7 @@ function customerSellingPrice(price: NonNullable<SupplierProductResult["price"]>
   return makeMoney(amountMinor, "NGN");
 }
 
-const featuredQueries = ["smart watch", "wireless headphones", "women handbag", "sneakers shoes", "home decor", "beauty accessories", "travel backpack", "kitchen organizer"];
+const featuredQueries = ["smart watch", "wireless headphones", "sneakers shoes", "home decor", "beauty accessories", "travel backpack", "kitchen organizer"];
 
 export async function getFeaturedPlatformListings(): Promise<VendorListingDocument[]> {
   const adapter = resolveSupplierAdapter("1688");
@@ -38,13 +39,13 @@ export async function getFeaturedPlatformListings(): Promise<VendorListingDocume
   const queries = [...featuredQueries].sort(() => Math.random() - 0.5).slice(0, 4);
   const results = await Promise.allSettled(queries.map((query) => adapter.searchProducts!({ supplierId: "1688" }, query, { limit: 4 })));
   const supplierResults = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
-  const listings = await Promise.allSettled(supplierResults.map((result) => ensurePlatformSupplierListing("1688", result)));
+  const listings = await Promise.allSettled(supplierResults.map((result) => ensurePlatformSupplierListing("1688", result, marketplaceCategoryIds(result.title))));
   return [...new Map(listings.flatMap((result) => result.status === "fulfilled" && result.value ? [[result.value.id, result.value] as const] : [])).values()]
     .sort(() => Math.random() - 0.5)
     .slice(0, 12);
 }
 
-export async function ensurePlatformSupplierListing(provider: string, result: SupplierProductResult): Promise<VendorListingDocument | null> {
+export async function ensurePlatformSupplierListing(provider: string, result: SupplierProductResult, categoryIds = marketplaceCategoryIds(`${result.title} ${result.description ?? ""}`)): Promise<VendorListingDocument | null> {
   if (result.availability === "unavailable") return null;
   const price = result.price ? customerSellingPrice(result.price) : undefined;
   const variantSummaries = result.variants.flatMap((variant) => variant.price ? [{ id: variant.id, title: sanitizeCustomerText(variant.title ?? variant.externalVariantId) ?? "Available option", sku: variant.sourceSku ?? `BUYLO-${variant.id}`, price: customerSellingPrice(variant.price) }] : []);
@@ -56,7 +57,7 @@ export async function ensurePlatformSupplierListing(provider: string, result: Su
   const sourceRef = db.collection("internalSupplierListings").doc(productId);
   const now = Timestamp.now();
   const supplierProduct = normalizeSupplierProduct(provider, result);
-  const listing: VendorListingDocument = { id: productId, vendorId: PLATFORM_SOURCING_VENDOR_ID, categoryIds: [], title: result.title, description: result.description ?? "Discover this product through BUYLO.", shortDescription: result.description?.slice(0, 280), brand: "BUYLO", slug: slugFor(provider, result.externalProductId), sku: variantSummaries.length ? undefined : skuFor(provider, result.externalProductId), sellingPrice: price, tags: ["featured", "global selection"], attributes: {}, images: result.images, variantSummaries, inventoryPolicy: "unmanaged", publicationStatus: "published", createdAt: now, updatedAt: now, publishedAt: now };
+  const listing: VendorListingDocument = { id: productId, vendorId: PLATFORM_SOURCING_VENDOR_ID, categoryIds, title: result.title, description: result.description ?? "Discover this product through BUYLO.", shortDescription: result.description?.slice(0, 280), brand: "BUYLO", slug: slugFor(provider, result.externalProductId), sku: variantSummaries.length ? undefined : skuFor(provider, result.externalProductId), sellingPrice: price, tags: ["featured", "global selection"], attributes: {}, images: result.images, variantSummaries, inventoryPolicy: "unmanaged", publicationStatus: "published", createdAt: now, updatedAt: now, publishedAt: now };
   vendorListingSchema.parse(listing); supplierProductSchema.parse(supplierProduct);
   const storeRef = db.collection("vendorStores").doc(PLATFORM_SOURCING_VENDOR_ID);
   await db.runTransaction(async (transaction) => {

@@ -5,6 +5,7 @@ import { sanitizeCustomerText } from "@/features/suppliers/providers";
 import { Timestamp } from "firebase-admin/firestore";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
 import { hasVendorPermission } from "@/lib/permissions";
+import { marketplaceCategoryIds } from "./marketplace-categories";
 import { makeMoney } from "@/lib/money";
 import { vendorProductInputSchema } from "@/features/schemas";
 import type { ProductVariantSummary, VendorListingDocument } from "@/types/firestore";
@@ -151,7 +152,8 @@ export async function listPublishedProducts(search?: string, categoryId?: string
   const products = snapshot.docs.map((doc) => {
     const data = doc.data() as VendorListingDocument;
     if (data.vendorId !== "buylo-platform-sourcing") return { ...data, id: doc.id };
-    return { ...data, id: doc.id, title: sanitizeCustomerText(data.title) ?? "Featured BUYLO product", description: sanitizeCustomerText(data.description) ?? "Discover this product through BUYLO.", shortDescription: sanitizeCustomerText(data.shortDescription), variantSummaries: data.variantSummaries.map((variant) => ({ ...variant, title: sanitizeCustomerText(variant.title) ?? "Available option" })) };
+    const title = sanitizeCustomerText(data.title) ?? "Featured BUYLO product";
+    return { ...data, id: doc.id, title, description: sanitizeCustomerText(data.description) ?? "Discover this product through BUYLO.", shortDescription: sanitizeCustomerText(data.shortDescription), categoryIds: data.categoryIds.length ? data.categoryIds : marketplaceCategoryIds(title), variantSummaries: data.variantSummaries.map((variant) => ({ ...variant, title: sanitizeCustomerText(variant.title) ?? "Available option" })) };
   });
   const storeSnapshots = await Promise.all([...new Set(products.map((product) => product.vendorId))].map((vendorId) => getFirebaseAdminFirestore().collection("vendorStores").doc(vendorId).get()));
   const activeVendors = new Set(storeSnapshots.filter((snapshot) => snapshot.exists && snapshot.data()?.status === "active").map((snapshot) => snapshot.id));

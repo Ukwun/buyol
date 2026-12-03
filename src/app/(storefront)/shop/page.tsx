@@ -8,6 +8,7 @@ import { getActiveCategories, listPublishedProducts } from "@/features/catalog/s
 import { publicProductImages } from "@/features/catalog/media";
 import { HomeHero } from "@/features/storefront/components";
 import { SupplierHighlights } from "@/features/suppliers/components/SupplierHighlights";
+import { marketplaceCategories } from "@/features/catalog/marketplace-categories";
 import type { ProductImage, VendorListingDocument } from "@/types/firestore";
 import styles from "../page.module.css";
 
@@ -23,6 +24,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
   await connection();
   const [products, categories] = await Promise.all([listPublishedProducts(params.q, params.category), getActiveCategories()]);
   const productsWithImages = await Promise.all(products.map(async (product) => ({ product, images: await publicProductImages(product) })));
+  const categoryEntries = [...marketplaceCategories.map((category) => ({ id: category.id, name: category.name, count: products.filter((product) => product.categoryIds.includes(category.id)).length })), ...categories.map((category) => ({ id: category.id, name: category.name, count: products.filter((product) => product.categoryIds.includes(category.id)).length }))].filter((category, index, all) => category.count > 0 && all.findIndex((item) => item.id === category.id) === index);
 
   return <div className={styles.page}>
     <HomeHero />
@@ -35,7 +37,10 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
     <SupplierHighlights />
     <section className={styles.section} aria-labelledby="categories-title">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Browse the marketplace</p><h2 id="categories-title">Find your next favourite.</h2></div>{categories.length ? <Link href="#catalog" className={styles.textLink}>View all <ArrowRight size={16} aria-hidden="true" /></Link> : null}</div>
-      {categories.length ? <div className={styles.categoryGrid}>{categories.slice(0, 8).map((category, index) => <Link className={`${styles.category} ${styles[`category${index % 4}`]}`} href={`/shop?category=${encodeURIComponent(category.id)}`} key={category.id}><span>{category.name.slice(0, 1)}</span><strong>{category.name}</strong><small>Explore now <ArrowRight size={14} aria-hidden="true" /></small></Link>)}</div> : productsWithImages.length ? <div className={styles.grid}>{productsWithImages.slice(0, 8).map(({ product, images }) => <ProductCard product={product} images={images} key={product.id} />)}</div> : <EmptyState title="Categories are coming soon" description="Published products will appear here as BUYLO stores launch." />}
+      <div className={styles.marketplaceLayout}>
+        <aside className={styles.categoryPanel} aria-label="Shop by category"><strong>Shop by category</strong><Link className={!params.category ? styles.activeCategory : ""} href="/shop">All products <span>{products.length}</span></Link>{categoryEntries.map((category) => <Link className={params.category === category.id ? styles.activeCategory : ""} href={`/shop?category=${encodeURIComponent(category.id)}`} key={category.id}>{category.name} <span>{category.count}</span></Link>)}</aside>
+        <div>{productsWithImages.length ? <div className={styles.grid}>{productsWithImages.slice(0, 8).map(({ product, images }) => <ProductCard product={product} images={images} key={product.id} />)}</div> : <EmptyState title="Products are loading into BUYLO" description="Published products will appear here as the marketplace catalogue is refreshed." />}</div>
+      </div>
     </section>
     <section className={styles.section} id="catalog" aria-labelledby="catalog-title">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>BUYLO marketplace</p><h2 id="catalog-title">Made to be discovered.</h2></div><Link href="#catalog" className={styles.textLink}>Browse all <ArrowRight size={16} aria-hidden="true" /></Link></div>
