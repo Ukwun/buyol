@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getAuthenticatedServerUser } from "@/lib/auth/session";
 import { assertRateLimit } from "@/lib/security/rate-limit";
 import { assertSupplierCapability, resolveSupplierAdapter } from "@/features/suppliers/adapters";
 
@@ -8,10 +7,9 @@ const querySchema = z.object({ supplier: z.enum(["alibaba", "1688", "temu"]), q:
 
 export async function GET(request: Request) {
   try {
-    const user = await getAuthenticatedServerUser();
-    if (!user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
     const input = querySchema.parse(Object.fromEntries(new URL(request.url).searchParams));
-    assertRateLimit(`supplier-search:${user.uid}`, 20, 60_000);
+    const address = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? request.headers.get("x-nf-client-connection-ip") ?? "unknown";
+    assertRateLimit(`supplier-search:${address}`, 30, 60_000);
     const adapter = resolveSupplierAdapter(input.supplier);
     if (!adapter) return NextResponse.json({ error: "Supplier is not supported." }, { status: 404 });
     assertSupplierCapability(adapter, "productSearch");
