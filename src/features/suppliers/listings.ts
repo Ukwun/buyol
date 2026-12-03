@@ -7,6 +7,7 @@ import { makeMoney } from "@/lib/money";
 import { supplierProductSchema, vendorListingSchema } from "@/features/schemas";
 import { deterministicSupplierProductId, normalizeSupplierProduct } from "./normalization";
 import { calculateWebsitePrice, sanitizeCustomerText } from "./providers";
+import { resolveSupplierAdapter } from "./adapters";
 import type { SupplierProductResult } from "./adapters";
 import type { VendorListingDocument } from "@/types/firestore";
 
@@ -28,6 +29,21 @@ function customerSellingPrice(price: NonNullable<SupplierProductResult["price"]>
   if (!Number.isSafeInteger(amountMinor)) throw new Error("Configured exchange rate exceeds safe money limits.");
   return makeMoney(amountMinor, "NGN");
 }
+
+const featuredQueries = ["smart watch", "wireless headphones", "women handbag", "sneakers shoes", "home decor", "beauty accessories", "travel backpack", "kitchen organizer"];
+
+export async function getFeaturedPlatformListings(): Promise<VendorListingDocument[]> {
+  const adapter = resolveSupplierAdapter("1688");
+  if (!adapter?.isConfigured() || !adapter.searchProducts) return [];
+  const queries = [...featuredQueries].sort(() => Math.random() - 0.5).slice(0, 4);
+  const results = await Promise.allSettled(queries.map((query) => adapter.searchProducts!({ supplierId: "1688" }, query, { limit: 4 })));
+  const supplierResults = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+  const listings = await Promise.allSettled(supplierResults.map((result) => ensurePlatformSupplierListing("1688", result)));
+  return [...new Map(listings.flatMap((result) => result.status === "fulfilled" && result.value ? [[result.value.id, result.value] as const] : [])).values()]
+    .sort(() => Math.random() - 0.5)
+    .slice(0, 12);
+}
+
 export async function ensurePlatformSupplierListing(provider: string, result: SupplierProductResult): Promise<VendorListingDocument | null> {
   if (result.availability === "unavailable") return null;
   const price = result.price ? customerSellingPrice(result.price) : undefined;
