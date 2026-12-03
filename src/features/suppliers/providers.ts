@@ -79,6 +79,8 @@ function itemArray(value: unknown): Record<string, unknown>[] {
 }
 
 function productFrom(raw: Record<string, unknown>, fallbackProvider: string): SupplierProductResult {
+  const nestedProduct = asRecord(raw.data);
+  if (Object.keys(nestedProduct).length) raw = { ...raw, ...nestedProduct };
   const id = text(raw.product_id ?? raw.productId ?? raw.id ?? raw.offer_id ?? raw.offerId ?? raw.item_id) ?? "";
   const title = text(raw.title ?? raw.name ?? raw.subject) ?? "Untitled supplier product";
   const fallbackCurrency = fallbackProvider === "1688" ? "CNY" : undefined;

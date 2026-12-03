@@ -16,7 +16,8 @@ export async function GET(request: Request) {
     assertSupplierCapability(adapter, "productSearch");
     if (!adapter.searchProducts) return NextResponse.json({ error: "Supplier search is unavailable." }, { status: 501 });
     const results = await adapter.searchProducts({ supplierId: input.supplier }, input.q, input);
-    const listings = (await Promise.all(results.map((result) => ensurePlatformSupplierListing(input.supplier, result)))).filter((listing): listing is NonNullable<typeof listing> => Boolean(listing));
+    const persisted = await Promise.allSettled(results.map((result) => ensurePlatformSupplierListing(input.supplier, result)));
+    const listings = persisted.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
     const start = (input.page - 1) * input.limit;
     const pagedResults = input.supplier === "temu" ? listings.slice(start, start + input.limit) : listings.slice(0, input.limit);
     return NextResponse.json({ query: input.q, page: input.page, limit: input.limit, results: pagedResults.map((listing) => ({ externalProductId: listing.id, listingId: listing.id, listingSlug: listing.slug, title: listing.title, description: listing.description, images: listing.images, price: listing.sellingPrice, websitePrice: listing.sellingPrice, availability: "available", variants: listing.variantSummaries })), hasMore: input.supplier === "temu" ? listings.length > start + input.limit : listings.length >= input.limit });
