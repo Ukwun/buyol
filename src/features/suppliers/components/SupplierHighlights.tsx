@@ -8,6 +8,7 @@ import { ArrowRight, Globe2, ShoppingBag } from "lucide-react";
 import { Alert } from "@/components/feedback";
 import { Spinner } from "@/components/ui";
 import type { SupplierProductResult } from "@/features/suppliers/adapters";
+import { productImageUrl } from "@/features/catalog/image-url";
 import styles from "./SupplierHighlights.module.css";
 
 type Supplier = "alibaba" | "1688" | "temu";
@@ -34,7 +35,7 @@ export function SupplierHighlights() {
         const response = await fetch(`/api/suppliers/search?supplier=${provider.id}&q=${encodeURIComponent(provider.query)}&limit=4`);
         if (!response.ok) return [];
         const body = await response.json() as { results?: SupplierProductResult[] };
-        return (body.results ?? []).slice(0, 4).map((product) => ({ ...product, supplier: provider.id }));
+        return (body.results ?? []).slice(0, 4).map((product) => ({ ...product, images: product.images.map((image) => ({ ...image, url: productImageUrl(image.url) })), supplier: provider.id }));
       } catch { return []; }
     })).then((groups) => {
       if (cancelled) return;

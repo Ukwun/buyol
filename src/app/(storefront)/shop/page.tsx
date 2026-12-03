@@ -8,9 +8,15 @@ import { getActiveCategories, listPublishedProducts } from "@/features/catalog/s
 import { publicProductImages } from "@/features/catalog/media";
 import { HomeHero } from "@/features/storefront/components";
 import { SupplierHighlights } from "@/features/suppliers/components/SupplierHighlights";
+import type { ProductImage, VendorListingDocument } from "@/types/firestore";
 import styles from "../page.module.css";
 
 export const metadata: Metadata = { title: "BUYLO | Global marketplace" };
+
+function ProductCard({ product, images }: { product: VendorListingDocument; images: ProductImage[] }) {
+  const price = product.sellingPrice ?? product.variantSummaries[0]?.price;
+  return <Link className={styles.product} href={`/products/${product.slug}`}><div className={styles.image}>{images[0]?.url ? <Image src={images[0].url} alt={images[0].alt ?? product.title} width={640} height={480} sizes="(max-width: 36rem) 100vw, (max-width: 64rem) 50vw, 25vw" unoptimized /> : <div className={styles.imagePlaceholder}><PackageOpen size={34} aria-hidden="true" /><span>Product image coming soon</span></div>}</div><div className={styles.productBody}><span className={styles.productTag}>{product.brand ?? "BUYLO store"}</span><h3>{product.title}</h3><p>{product.shortDescription ?? product.description}</p><strong>{price?.currency ?? ""} {price ? (price.amountMinor / (price.currency === "JPY" || price.currency === "KRW" ? 1 : 100)).toLocaleString(undefined, { minimumFractionDigits: price.currency === "JPY" || price.currency === "KRW" ? 0 : 2, maximumFractionDigits: price.currency === "JPY" || price.currency === "KRW" ? 0 : 2 }) : ""}</strong></div></Link>;
+}
 
 export default async function ShopPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string }> }) {
   const params = await searchParams;
@@ -28,13 +34,13 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
     </section>
     <section className={styles.section} aria-labelledby="categories-title">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Browse the marketplace</p><h2 id="categories-title">Find your next favourite.</h2></div>{categories.length ? <Link href="#catalog" className={styles.textLink}>View all <ArrowRight size={16} aria-hidden="true" /></Link> : null}</div>
-      {categories.length ? <div className={styles.categoryGrid}>{categories.slice(0, 8).map((category, index) => <Link className={`${styles.category} ${styles[`category${index % 4}`]}`} href={`/shop?category=${encodeURIComponent(category.id)}`} key={category.id}><span>{category.name.slice(0, 1)}</span><strong>{category.name}</strong><small>Explore now <ArrowRight size={14} aria-hidden="true" /></small></Link>)}</div> : <EmptyState title="Categories are coming soon" description="Published products will appear here as BUYLO stores launch." />}
+      {categories.length ? <div className={styles.categoryGrid}>{categories.slice(0, 8).map((category, index) => <Link className={`${styles.category} ${styles[`category${index % 4}`]}`} href={`/shop?category=${encodeURIComponent(category.id)}`} key={category.id}><span>{category.name.slice(0, 1)}</span><strong>{category.name}</strong><small>Explore now <ArrowRight size={14} aria-hidden="true" /></small></Link>)}</div> : productsWithImages.length ? <div className={styles.grid}>{productsWithImages.slice(0, 8).map(({ product, images }) => <ProductCard product={product} images={images} key={product.id} />)}</div> : <EmptyState title="Categories are coming soon" description="Published products will appear here as BUYLO stores launch." />}
     </section>
     {productsWithImages.length === 0 ? <SupplierHighlights /> : null}
     <section className={styles.section} id="catalog" aria-labelledby="catalog-title">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>BUYLO marketplace</p><h2 id="catalog-title">Made to be discovered.</h2></div><Link href="#catalog" className={styles.textLink}>Browse all <ArrowRight size={16} aria-hidden="true" /></Link></div>
       <form className={styles.filters} method="get"><label className={styles.search}>Search<input name="q" defaultValue={params.q} placeholder="Search products, brands and stores" /></label><label>Category<select name="category" defaultValue={params.category ?? ""}><option value="">All categories</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label><button type="submit">Search</button></form>
-      {productsWithImages.length === 0 ? <div className={styles.empty}><EmptyState title="Products are loading into BUYLO" description="Featured products will appear here as the marketplace catalogue is refreshed." /></div> : <div className={styles.grid}>{productsWithImages.map(({ product, images }) => { const price = product.sellingPrice ?? product.variantSummaries[0]?.price; return <Link className={styles.product} href={`/products/${product.slug}`} key={product.id}><div className={styles.image}>{images[0]?.url ? <Image src={images[0].url} alt={images[0].alt ?? product.title} width={640} height={480} sizes="(max-width: 36rem) 100vw, (max-width: 64rem) 50vw, 25vw" unoptimized /> : <div className={styles.imagePlaceholder}><PackageOpen size={34} aria-hidden="true" /><span>Product image coming soon</span></div>}</div><div className={styles.productBody}><span className={styles.productTag}>{product.brand ?? "BUYLO store"}</span><h3>{product.title}</h3><p>{product.shortDescription ?? product.description}</p><strong>{price?.currency ?? ""} {price?.amountMinor ?? ""}</strong></div></Link>; })}</div>}
+      {productsWithImages.length === 0 ? <div className={styles.empty}><EmptyState title="Products are loading into BUYLO" description="Featured products will appear here as the marketplace catalogue is refreshed." /></div> : <div className={styles.grid}>{productsWithImages.map(({ product, images }) => <ProductCard product={product} images={images} key={product.id} />)}</div>}
     </section>
   </div>;
 }
