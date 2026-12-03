@@ -7,10 +7,6 @@ import { marketplaceCategoryIds } from "@/features/catalog/marketplace-categorie
 
 const querySchema = z.object({ supplier: z.enum(["alibaba", "1688", "temu"]), q: z.string().trim().min(2).max(120), page: z.coerce.number().int().min(1).max(25).default(1), limit: z.coerce.number().int().min(1).max(40).default(20) });
 
-async function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
-  return Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("Supplier detail timed out.")), milliseconds))]);
-}
-
 export async function GET(request: Request) {
   try {
     const input = querySchema.parse(Object.fromEntries(new URL(request.url).searchParams));
@@ -21,27 +17,13 @@ export async function GET(request: Request) {
     assertSupplierCapability(adapter, "productSearch");
     if (!adapter.searchProducts) return NextResponse.json({ error: "Supplier search is unavailable." }, { status: 501 });
     const results = await adapter.searchProducts({ supplierId: input.supplier }, input.q, input);
-    assertSupplierCapability(adapter, "productDetails");
     const canonicalResults = await Promise.all(results.map(async (result) => {
-      if (!adapter.getProduct) return result;
-      try {
-        const reference = input.supplier === "alibaba" ? result.supplierUrl ?? result.externalProductId : result.externalProductId;
-        const detail = await withTimeout(adapter.getProduct({ supplierId: input.supplier }, reference), 3_000);
-        if (!detail.images.length || !detail.title.trim()) return result;
-        return {
-          ...result,
-          ...detail,
-          externalProductId: result.externalProductId,
-          price: detail.price ?? result.price,
-          variants: detail.variants.length ? detail.variants : result.variants,
-          supplierUrl: detail.supplierUrl ?? result.supplierUrl,
-          metadata: { ...result.metadata, ...detail.metadata, canonicalDetail: true },
-        };
-      } catch {
-        return result;
-      }
+      const tokens = input.q.toLowerCase().split(/\s+/).filter((token) => token.length > 2);
+      const searchable = `${result.title} ${result.description ?? ""}`.toLowerCase();
+      return tokens.some((token) => searchable.includes(token)) ? result : null;
     }));
-    const persisted = await Promise.allSettled(canonicalResults.map((result) => ensurePlatformSupplierListing(input.supplier, result, marketplaceCategoryIds(result.title))));
+    const relevantResults = canonicalResults.filter((result): result is NonNullable<typeof result> => result !== null);
+    const persisted = await Promise.allSettled(relevantResults.map((result) => ensurePlatformSupplierListing(input.supplier, result, marketplaceCategoryIds(result.title))));
     const listings = persisted.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
     const start = (input.page - 1) * input.limit;
     const pagedResults = input.supplier === "temu" ? listings.slice(start, start + input.limit) : listings.slice(0, input.limit);
