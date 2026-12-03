@@ -24,7 +24,15 @@ export async function GET(request: Request) {
         const reference = input.supplier === "alibaba" ? result.supplierUrl ?? result.externalProductId : result.externalProductId;
         const detail = await adapter.getProduct({ supplierId: input.supplier }, reference);
         if (!detail.images.length || !detail.title.trim()) return result;
-        return { ...result, ...detail, externalProductId: result.externalProductId, supplierUrl: detail.supplierUrl ?? result.supplierUrl, metadata: { ...result.metadata, ...detail.metadata, canonicalDetail: true } };
+        return {
+          ...result,
+          ...detail,
+          externalProductId: result.externalProductId,
+          price: detail.price ?? result.price,
+          variants: detail.variants.length ? detail.variants : result.variants,
+          supplierUrl: detail.supplierUrl ?? result.supplierUrl,
+          metadata: { ...result.metadata, ...detail.metadata, canonicalDetail: true },
+        };
       } catch {
         return result;
       }
