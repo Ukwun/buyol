@@ -23,14 +23,14 @@ export function LaunchExperience() {
   }, []);
 
   function finish() {
-    router.push("/sign-up");
+    router.push("/shop");
   }
 
   function skipOnboarding() {
-    router.push("/sign-up");
+    router.push("/shop");
   }
 
   if (splash) return <main className={styles.splash}><div className={styles.logoWrap}><Image src="/brand/buylo-logo.png" alt="BUYLO shopping bag logo" width={220} height={220} loading="eager" /></div><p>BUYLO</p><span>Shop beyond boundaries.</span></main>;
   const current = slides[slide];
-  return <main className={styles.onboarding} aria-label={current.title}><div className={styles.visual}><Image src={current.image} alt={`${current.title}. ${current.description}`} fill sizes="100vw" priority={slide === 0} /></div><div className={styles.topbar}><button className={styles.skip} type="button" onClick={skipOnboarding}>Skip</button></div><div className={styles.bottom}><div className={styles.dots} role="group" aria-label="Choose an onboarding step">{slides.map((item, index) => <button key={item.title} type="button" className={index === slide ? styles.activeDot : styles.dot} aria-label={`Show step ${index + 1}: ${item.eyebrow}`} aria-current={index === slide ? "step" : undefined} onClick={() => setSlide(index)} />)}</div><button className={styles.next} type="button" onClick={() => slide === slides.length - 1 ? finish() : setSlide((value) => value + 1)}>{slide === slides.length - 1 ? "Create your account" : "Next"}<ArrowRight size={18} aria-hidden="true" /></button></div></main>;
+  return <main className={styles.onboarding} aria-label={current.title}><div className={styles.visual}><Image src={current.image} alt={`${current.title}. ${current.description}`} fill sizes="100vw" priority={slide === 0} /></div><div className={styles.topbar}><button className={styles.skip} type="button" onClick={skipOnboarding}>Skip to marketplace</button></div><div className={styles.bottom}><div className={styles.dots} role="group" aria-label="Choose an onboarding step">{slides.map((item, index) => <button key={item.title} type="button" className={index === slide ? styles.activeDot : styles.dot} aria-label={`Show step ${index + 1}: ${item.eyebrow}`} aria-current={index === slide ? "step" : undefined} onClick={() => setSlide(index)} />)}</div><button className={styles.next} type="button" onClick={() => slide === slides.length - 1 ? finish() : setSlide((value) => value + 1)}>{slide === slides.length - 1 ? "Explore marketplace" : "Next"}<ArrowRight size={18} aria-hidden="true" /></button></div></main>;
 }
