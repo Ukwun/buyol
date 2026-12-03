@@ -79,9 +79,9 @@ function productFrom(raw: Record<string, unknown>, fallbackProvider: string): Su
 }
 
 function calculateWebsitePrice(price: Money): Money {
-  const configured = Number.parseInt(process.env.SUPPLIER_PRICE_DISCOUNT_BPS ?? "2000", 10);
-  const discountBps = Number.isSafeInteger(configured) && configured >= 0 && configured <= 10_000 ? configured : 2_000;
-  return multiplyMoneyByRatio(price, 10_000 - discountBps, 10_000, "half-up");
+  const configured = Number.parseInt(process.env.SUPPLIER_PRICE_MARKUP_BPS ?? "2000", 10);
+  const markupBps = Number.isSafeInteger(configured) && configured >= 0 && configured <= 100_000 ? configured : 2_000;
+  return multiplyMoneyByRatio(price, 10_000 + markupBps, 10_000, "half-up");
 }
 
 function detailRecord(body: unknown): Record<string, unknown> {
