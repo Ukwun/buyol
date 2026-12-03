@@ -79,7 +79,7 @@ export const vendorListingSchema = z.object({
 export const vendorVariantSchema = productVariantSchema;
 
 export const supplierSchema = z.object({
-  id: z.string(), name: z.string().min(1), provider: z.enum(["1688", "alibaba", "custom"]), countryCode: z.string().length(2), integrationStatus: z.enum(["active", "inactive", "error"]),
+  id: z.string(), name: z.string().min(1), provider: z.enum(["1688", "alibaba", "temu", "custom"]), countryCode: z.string().length(2), integrationStatus: z.enum(["active", "inactive", "error"]),
   supportedCapabilities: z.record(z.enum(["productSearch", "productDetails", "pricing", "inventory", "procurement", "fulfillment"]), z.boolean()), createdAt: timestampSchema, updatedAt: timestampSchema,
 });
 export const supplierProductSchema = z.object({

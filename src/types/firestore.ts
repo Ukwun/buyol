@@ -224,7 +224,7 @@ export interface VendorVariantDocument {
 export interface SupplierDocument {
   id: string;
   name: string;
-  provider: "1688" | "alibaba" | "custom";
+  provider: "1688" | "alibaba" | "temu" | "custom";
   countryCode: string;
   integrationStatus: "active" | "inactive" | "error";
   capabilities?: Record<string, boolean>;
