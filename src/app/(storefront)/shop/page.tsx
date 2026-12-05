@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, MessageCircle, PackageCheck, PackageOpen, ShieldCheck, Truck } from "lucide-react";
-import { EmptyState } from "@/components/feedback";
+import { Alert, EmptyState } from "@/components/feedback";
 import { getActiveCategories, listPublicMarketplaceProducts } from "@/features/catalog/storefront";
 import { publicProductImages } from "@/features/catalog/media";
 import { HomeHero } from "@/features/storefront/components";
@@ -25,7 +25,15 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
   const params = await searchParams;
   await connection();
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
-  const [publicProducts, categories] = await Promise.all([listPublicMarketplaceProducts(params.q, params.category, params.supplier, params.sort ?? "newest", page), getActiveCategories()]);
+  let publicProducts: VendorListingDocument[] = [];
+  let categories: Awaited<ReturnType<typeof getActiveCategories>> = [];
+  let catalogAvailable = true;
+  try {
+    [publicProducts, categories] = await Promise.all([listPublicMarketplaceProducts(params.q, params.category, params.supplier, params.sort ?? "newest", page), getActiveCategories()]);
+  } catch (error) {
+    catalogAvailable = false;
+    console.error("Unable to load the public catalogue.", error);
+  }
   const featuredProducts = publicProducts.filter((product) => product.vendorId === PLATFORM_SOURCING_VENDOR_ID);
   const productsWithImages = await Promise.all(publicProducts.map(async (product) => ({ product, images: await publicProductImages(product) })));
   const categoryEntries = [...marketplaceCategories.map((category) => ({ id: category.id, name: category.name, count: publicProducts.filter((product) => product.categoryIds.includes(category.id)).length })), ...categories.map((category) => ({ id: category.id, name: category.name, count: publicProducts.filter((product) => product.categoryIds.includes(category.id)).length }))].filter((category, index, all) => category.count > 0 && all.findIndex((item) => item.id === category.id) === index);
@@ -33,6 +41,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
 
   return <div className={styles.page}>
     <HomeHero />
+    {!catalogAvailable ? <Alert variant="warning" title="Marketplace catalogue temporarily unavailable">BUYLO is online, but its secure catalogue connection is not ready. Please try again shortly.</Alert> : null}
     <section className={styles.promiseRow} aria-label="BUYLO customer promises">
       <div><Truck size={22} aria-hidden="true" /><span><strong>Shipping by store</strong><small>Shipping methods are set by each vendor</small></span></div>
       <div><ShieldCheck size={22} aria-hidden="true" /><span><strong>Provider-verified payments</strong><small>Orders update after provider verification</small></span></div>
