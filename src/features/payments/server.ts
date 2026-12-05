@@ -70,9 +70,11 @@ async function applyVerifiedPayment(paymentId: string, normalized: NormalizedPay
     const activeReservations = reservations.docs.filter((doc) => doc.data().status === "active");
     if (hasManagedItems && activeReservations.length === 0) { const exceptionRef = db.collection("reconciliationExceptions").doc(`${paymentId}_late`); transaction.create(exceptionRef, { id: exceptionRef.id, provider, paymentId, parentOrderId: payment.parentOrderId, reason: "Verified payment arrived after inventory reservations were released.", status: "open", createdAt: now }); transaction.update(paymentRef, { status: "succeeded", providerTransactionId: normalized.providerTransactionId, verifiedAt: now, lastVerifiedAt: now, updatedAt: now }); return "reconciliation_required"; }
     for (const reservation of activeReservations) transaction.update(reservation.ref, { status: "confirmed", confirmedAt: now });
-    transaction.update(paymentRef, { status: "succeeded", providerTransactionId: normalized.providerTransactionId, verifiedAt: now, lastVerifiedAt: now, updatedAt: now }); transaction.update(orderRef, { paymentStatus: "paid", orderStatus: "processing", updatedAt: now }); transaction.create(orderRef.collection("events").doc(`payment_${paymentId}`), { type: "payment_succeeded", paymentId, createdAt: now });
-    for (const vendorOrderId of order.vendorOrderIds) transaction.update(db.collection("vendorOrders").doc(vendorOrderId), { paymentStatus: "paid", orderStatus: "processing", updatedAt: now });
-    for (const task of procurementTasks.docs) if (task.data().status === "awaiting_payment") transaction.update(task.ref, { status: "paid_awaiting_procurement", updatedAt: now });
+    const hasProcurementTasks = !procurementTasks.empty;
+    const nextOrderStatus = hasProcurementTasks ? "paid_awaiting_procurement" : "processing";
+    transaction.update(paymentRef, { status: "succeeded", providerTransactionId: normalized.providerTransactionId, verifiedAt: now, lastVerifiedAt: now, updatedAt: now }); transaction.update(orderRef, { paymentStatus: "paid", orderStatus: nextOrderStatus, updatedAt: now }); transaction.create(orderRef.collection("events").doc(`payment_${paymentId}`), { type: "payment_succeeded", paymentId, createdAt: now });
+    for (const vendorOrderId of order.vendorOrderIds) transaction.update(db.collection("vendorOrders").doc(vendorOrderId), { paymentStatus: "paid", orderStatus: nextOrderStatus, updatedAt: now });
+    for (const task of procurementTasks.docs) if (["awaiting_payment", "pending_payment"].includes(String(task.data().status))) transaction.update(task.ref, { status: "paid_awaiting_procurement", updatedAt: now });
     return "succeeded";
   });
 }

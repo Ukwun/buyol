@@ -313,10 +313,11 @@ export interface ProcurementTaskDocument {
   selectedSku: string;
   websitePriceSnapshot: Money;
   supplierPriceSnapshot?: Money;
-  status: "awaiting_payment" | "paid_awaiting_procurement" | "ordered" | "shipped" | "delivered" | "exception" | "cancelled";
+  status: "pending_payment" | "awaiting_payment" | "paid_awaiting_procurement" | "purchased_from_supplier" | "international_shipping" | "arrived_in_nigeria" | "out_for_delivery" | "delivered" | "cancelled" | "refund_pending" | "refunded";
   supplierOrderReference?: string;
   actualPurchaseCost?: Money;
   trackingNumber?: string;
+  procurementDate?: FirestoreTimestamp;
   createdAt: FirestoreTimestamp;
   updatedAt: FirestoreTimestamp;
 }
@@ -458,7 +459,7 @@ export interface ParentOrderDocument {
   idempotencyKey: string;
   createdAt: FirestoreTimestamp;
   updatedAt: FirestoreTimestamp;
-  orderStatus?: "pending_payment" | "payment_processing" | "paid" | "processing" | "partially_fulfilled" | "fulfilled" | "cancelled" | "expired" | "refunded" | "partially_refunded";
+  orderStatus?: "pending_payment" | "payment_processing" | "paid_awaiting_procurement" | "paid" | "processing" | "partially_fulfilled" | "fulfilled" | "cancelled" | "expired" | "refunded" | "partially_refunded" | "refund_pending" | "purchased_from_supplier" | "international_shipping" | "arrived_in_nigeria" | "out_for_delivery";
   quoteId?: string;
 }
 

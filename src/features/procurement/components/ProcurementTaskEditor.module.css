@@ -1,0 +1,5 @@
+.editor { margin-top: var(--space-4); }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.grid label { display: grid; gap: var(--space-2); color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.actions { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-4); color: var(--color-success); font-size: var(--font-size-sm); }
+@media (max-width: 640px) { .grid { grid-template-columns: 1fr; } .actions { align-items: flex-start; flex-direction: column; } }
