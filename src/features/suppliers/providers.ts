@@ -1,4 +1,5 @@
-import { makeMoney, multiplyMoneyByRatio } from "@/lib/money";
+import { makeMoney } from "@/lib/money";
+import { calculateConfiguredPrice } from "@/lib/pricing";
 import type { ProductImage } from "@/types/firestore";
 import type { SupplierProductVariant } from "@/types/supplier-product";
 import type { Money } from "@/types/money";
@@ -118,9 +119,7 @@ function productFrom(raw: Record<string, unknown>, fallbackProvider: "alibaba" |
 }
 
 export function calculateWebsitePrice(price: Money): Money {
-  const configured = Number.parseInt(process.env.SUPPLIER_PRICE_MARKUP_BPS ?? "2000", 10);
-  const markupBps = Number.isSafeInteger(configured) && configured >= 0 && configured <= 100_000 ? configured : 2_000;
-  return multiplyMoneyByRatio(price, 10_000 + markupBps, 10_000, "half-up");
+  return calculateConfiguredPrice(price).finalCustomerPrice;
 }
 
 function detailRecord(body: unknown): Record<string, unknown> {

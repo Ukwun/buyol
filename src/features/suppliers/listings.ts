@@ -3,11 +3,11 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { Timestamp } from "firebase-admin/firestore";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
-import { makeMoney } from "@/lib/money";
+import { calculateConfiguredPrice } from "@/lib/pricing";
 import { supplierProductSchema, vendorListingSchema } from "@/features/schemas";
 import { marketplaceCategoryIds } from "@/features/catalog/marketplace-categories";
 import { deterministicSupplierProductId, normalizeSupplierProduct } from "./normalization";
-import { calculateWebsitePrice, sanitizeCustomerText } from "./providers";
+import { sanitizeCustomerText } from "./providers";
 import { assertSupplierCapability, resolveSupplierAdapter } from "./adapters";
 import type { SupplierProductResult } from "./adapters";
 import type { SupplierProductDocument, VendorListingDocument } from "@/types/firestore";
@@ -27,14 +27,7 @@ function withoutUndefined<T>(value: T): T {
   return value;
 }
 function customerSellingPrice(price: NonNullable<SupplierProductResult["sourcePrice"]>): NonNullable<SupplierProductResult["sourcePrice"]> {
-  const markedUp = calculateWebsitePrice(price);
-  const numerator = process.env.BUYLO_CNY_NGN_RATE_NUMERATOR;
-  const denominator = process.env.BUYLO_CNY_NGN_RATE_DENOMINATOR;
-  if (markedUp.currency !== "CNY" || !numerator || !denominator || !/^\d+$/.test(numerator) || !/^\d+$/.test(denominator) || BigInt(denominator) === 0n) return markedUp;
-  const value = (BigInt(markedUp.amountMinor) * BigInt(numerator) + BigInt(denominator) / 2n) / BigInt(denominator);
-  const amountMinor = Number(value);
-  if (!Number.isSafeInteger(amountMinor)) throw new Error("Configured exchange rate exceeds safe money limits.");
-  return makeMoney(amountMinor, "NGN");
+  return calculateConfiguredPrice(price).finalCustomerPrice;
 }
 
 export async function getVerifiedPlatformListings(supplier?: PublicSupplierFilter): Promise<VendorListingDocument[]> {
