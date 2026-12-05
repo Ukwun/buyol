@@ -431,6 +431,14 @@ export interface OrderItemSnapshot {
   customerCurrencyPrice: Money;
   supplierPriceSnapshot?: Money;
   exchangeRateSnapshot?: ExchangeRateSnapshot;
+  supplierName?: string;
+  supplierProductId?: string;
+  supplierUrl?: string;
+  supplierVariantId?: string;
+  buyloSellingPriceSnapshot?: Money;
+  deliveryEstimate?: { minDays?: number; maxDays?: number; label?: string };
+  productImageSnapshot?: ProductImage[];
+  createdAt?: FirestoreTimestamp;
 }
 
 export interface ParentOrderDocument {

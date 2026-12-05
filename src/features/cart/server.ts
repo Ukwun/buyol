@@ -5,9 +5,9 @@ import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
 import { cartMutationSchema } from "@/features/schemas";
 import { getEligiblePublishedProduct } from "@/features/catalog/server";
 import { availableQuantity } from "@/features/inventory/server";
-import type { CartItemDocument, InventoryDocument, VendorListingDocument, VendorVariantDocument } from "@/types/firestore";
+import type { CartItemDocument, InventoryDocument, ProductImage, VendorListingDocument, VendorVariantDocument } from "@/types/firestore";
 
-export interface CartViewItem extends CartItemDocument { title: string; variantTitle?: string; unitPrice: VendorListingDocument["sellingPrice"]; available: number | null; availability: "available" | "unavailable"; }
+export interface CartViewItem extends CartItemDocument { title: string; variantTitle?: string; image?: ProductImage; unitPrice: VendorListingDocument["sellingPrice"]; available: number | null; availability: "available" | "unavailable"; }
 function itemId(listingId: string, variantId?: string): string { return `${listingId}__${variantId ?? "base"}`; }
 async function resolveItem(input: { listingId: string; variantId?: string; quantity: number }): Promise<{ product: VendorListingDocument; sku: string; variant?: VendorVariantDocument; price: NonNullable<VendorListingDocument["sellingPrice"]>; available: number | null }> {
   const product = await getEligiblePublishedProduct(input.listingId); if (!product) throw new Error("This product is no longer available.");
@@ -22,7 +22,7 @@ async function resolveItem(input: { listingId: string; variantId?: string; quant
 export async function getCart(customerId: string): Promise<{ items: CartViewItem[]; currencies: string[] }> {
   const db = getFirebaseAdminFirestore(); const snapshot = await db.collection("carts").doc(customerId).collection("items").orderBy("updatedAt", "desc").get();
   const items: CartViewItem[] = [];
-  for (const doc of snapshot.docs) { const item = { id: doc.id, ...doc.data() } as CartItemDocument; try { const resolved = await resolveItem(item); items.push({ ...item, title: resolved.product.title, variantTitle: resolved.variant?.title, unitPrice: resolved.price, available: resolved.available, availability: "available" }); } catch { items.push({ ...item, title: "Unavailable product", unitPrice: undefined, available: 0, availability: "unavailable" }); } }
+  for (const doc of snapshot.docs) { const item = { id: doc.id, ...doc.data() } as CartItemDocument; try { const resolved = await resolveItem(item); items.push({ ...item, title: resolved.product.title, variantTitle: resolved.variant?.title, image: resolved.product.images.find((image) => image.isPrimary) ?? resolved.product.images[0], unitPrice: resolved.price, available: resolved.available, availability: "available" }); } catch { items.push({ ...item, title: "Unavailable product", unitPrice: undefined, available: 0, availability: "unavailable" }); } }
   return { items, currencies: [...new Set(items.map((item) => item.unitPrice?.currency).filter(Boolean) as string[])] };
 }
 

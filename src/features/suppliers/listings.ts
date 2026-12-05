@@ -82,6 +82,7 @@ export async function ensurePlatformSupplierListing(provider: string, result: Su
     const nextVariantIds = new Set(result.variants.map((variant) => variant.id));
     existingVariants.docs.filter((variant) => !nextVariantIds.has(variant.id)).forEach((variant) => transaction.delete(variant.ref));
     result.variants.forEach((variant) => transaction.set(productRef.collection("variants").doc(variant.id), withoutUndefined({ sku: variant.sourceSku ?? `BUYLO-${variant.id}`, title: sanitizeCustomerText(variant.name) ?? "Available option", attributes: variant.attributes, sellingPrice: variant.price ? customerSellingPrice(variant.price) : price, status: variant.available === false ? "inactive" : "active", createdAt: now, updatedAt: now })));
+    result.variants.forEach((variant) => transaction.set(db.collection("supplierProducts").doc(supplierProductId).collection("variants").doc(variant.id), withoutUndefined({ externalVariantId: variant.externalVariantId, name: variant.name, options: variant.options, sourceSku: variant.sourceSku, price: variant.price, available: variant.available, updatedAt: now })));
   });
   return listing;
 }
