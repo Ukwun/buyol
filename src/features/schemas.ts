@@ -59,7 +59,7 @@ export const categorySchema = z.object({
   status: z.enum(["active", "inactive"]), sortOrder: z.number().int(), createdAt: timestampSchema, updatedAt: timestampSchema,
 });
 
-const productVariantSummarySchema = z.object({ id: z.string(), title: z.string(), sku: z.string(), price: moneySchema });
+const productVariantSummarySchema = z.object({ id: z.string(), title: z.string(), sku: z.string(), price: moneySchema, available: z.boolean().optional() });
 const productVariantSchema = z.object({ id: z.string(), sku: z.string(), title: z.string(), attributes: z.record(z.string(), z.string()), sellingPrice: moneySchema, compareAtPrice: moneySchema.optional(), imageUrl: z.string().url().optional(), inventoryId: z.string().optional(), status: z.enum(["active", "inactive"]), createdAt: timestampSchema, updatedAt: timestampSchema });
 
 const nonNegativeMoneySchema = z.object({ amountMinor: z.number().int().nonnegative().safe(), currency: currencySchema });

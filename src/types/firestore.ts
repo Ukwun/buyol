@@ -171,6 +171,7 @@ export interface ProductVariantSummary {
   title: string;
   sku: string;
   price: Money;
+  available?: boolean;
 }
 
 export interface VendorListingDocument {

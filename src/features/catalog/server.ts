@@ -6,7 +6,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
 import { hasVendorPermission } from "@/lib/permissions";
 import { marketplaceCategoryIds } from "./marketplace-categories";
-import { getFeaturedPlatformListings, PLATFORM_SOURCING_VENDOR_ID } from "@/features/suppliers/listings";
+import { getVerifiedPlatformListings, PLATFORM_SOURCING_VENDOR_ID } from "@/features/suppliers/listings";
 import { makeMoney } from "@/lib/money";
 import { vendorProductInputSchema } from "@/features/schemas";
 import type { ProductVariantSummary, VendorListingDocument } from "@/types/firestore";
@@ -162,17 +162,19 @@ export async function listPublishedProducts(search?: string, categoryId?: string
   return products.filter((product) => activeVendors.has(product.vendorId)).filter((product) => product.vendorId !== "buylo-platform-sourcing" || (product.supplierVerificationStatus === "verified" && product.supplierDataVersion === 1)).filter((product) => !categoryId || product.categoryIds.includes(categoryId)).filter((product) => !normalizedSearch || `${product.title} ${product.shortDescription ?? ""} ${product.brand ?? ""} ${(product.tags ?? []).join(" ")}`.toLowerCase().includes(normalizedSearch));
 }
 
-export async function listPublicMarketplaceProducts(search?: string, categoryId?: string): Promise<VendorListingDocument[]> {
-  const [published, featured] = await Promise.all([listPublishedProducts(search, categoryId), getFeaturedPlatformListings()]);
-  const filteredFeatured = featured.filter((product) => !categoryId || product.categoryIds.includes(categoryId)).filter((product) => !search || `${product.title} ${product.shortDescription ?? ""} ${product.brand ?? ""} ${(product.tags ?? []).join(" ")}`.toLowerCase().includes(search.trim().toLowerCase()));
+export async function listPublicMarketplaceProducts(search?: string, categoryId?: string, supplier?: "alibaba" | "1688", sort: "newest" | "price-low" | "price-high" = "newest", page = 1, pageSize = 24): Promise<VendorListingDocument[]> {
+  const [published, supplierListings] = await Promise.all([listPublishedProducts(search, categoryId), getVerifiedPlatformListings(supplier)]);
+  const normalizedSearch = search?.trim().toLowerCase();
+  const filteredFeatured = supplierListings.filter((product) => !categoryId || product.categoryIds.includes(categoryId)).filter((product) => !normalizedSearch || `${product.title} ${product.shortDescription ?? ""} ${product.brand ?? ""} ${(product.tags ?? []).join(" ")}`.toLowerCase().includes(normalizedSearch));
   const seen = new Set<string>();
-  return [...filteredFeatured, ...published.filter((product) => product.vendorId !== PLATFORM_SOURCING_VENDOR_ID)].filter((product) => {
-    const image = product.images.find((item) => item.isPrimary)?.url ?? product.images[0]?.url ?? product.id;
-    const key = `${product.title.trim().toLowerCase().replace(/\s+/g, " ")}|${image}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
+  const products = [...filteredFeatured, ...published.filter((product) => product.vendorId !== PLATFORM_SOURCING_VENDOR_ID && (!supplier || product.supplierSource?.supplierId === supplier))].filter((product) => {
+    if (seen.has(product.id)) return false;
+    seen.add(product.id);
     return true;
   });
+  products.sort((left, right) => sort === "price-low" ? (left.sellingPrice?.amountMinor ?? left.variantSummaries[0]?.price.amountMinor ?? Number.MAX_SAFE_INTEGER) - (right.sellingPrice?.amountMinor ?? right.variantSummaries[0]?.price.amountMinor ?? Number.MAX_SAFE_INTEGER) : sort === "price-high" ? (right.sellingPrice?.amountMinor ?? right.variantSummaries[0]?.price.amountMinor ?? 0) - (left.sellingPrice?.amountMinor ?? left.variantSummaries[0]?.price.amountMinor ?? 0) : right.updatedAt.seconds - left.updatedAt.seconds);
+  const start = Math.max(0, (page - 1) * pageSize);
+  return products.slice(start, start + pageSize);
 }
 
 export async function getPublishedProductBySlug(slug: string): Promise<VendorListingDocument | null> {

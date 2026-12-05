@@ -25,7 +25,7 @@ export async function SupplierHighlights({ products }: { products: VendorListing
       const url = imageUrl(product);
       return <Link className={styles.card} href={`/products/${product.slug}`} key={product.id}>
         <div className={styles.image}>{url ? <Image src={url} alt={product.title} width={640} height={480} sizes="(max-width: 36rem) 50vw, 240px" unoptimized /> : <ShoppingBag size={28} aria-hidden="true" />}</div>
-        <div className={styles.body}><span>BUYLO selection</span><h3>{product.title}</h3><div className={styles.prices}><strong>{displayMoney(price)}</strong></div></div>
+        <div className={styles.body}><span>{product.supplierSource?.supplierId === "alibaba" ? "Alibaba" : product.supplierSource?.supplierId === "1688" ? "1688" : "BUYLO selection"}</span><h3>{product.title}</h3><div className={styles.prices}><strong>{displayMoney(price)}</strong></div>{product.supplierVerificationStatus === "verified" ? <small>Verified listing</small> : null}</div>
       </Link>;
     })}</div> : <div className={styles.empty}>Fresh product selections are temporarily unavailable. Please try again shortly.</div>}
   </section>;

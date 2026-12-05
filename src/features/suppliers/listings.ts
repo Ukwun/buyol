@@ -8,11 +8,13 @@ import { supplierProductSchema, vendorListingSchema } from "@/features/schemas";
 import { marketplaceCategoryIds } from "@/features/catalog/marketplace-categories";
 import { deterministicSupplierProductId, normalizeSupplierProduct } from "./normalization";
 import { calculateWebsitePrice, sanitizeCustomerText } from "./providers";
+import { assertSupplierCapability, resolveSupplierAdapter } from "./adapters";
 import type { SupplierProductResult } from "./adapters";
-import type { VendorListingDocument } from "@/types/firestore";
+import type { SupplierProductDocument, VendorListingDocument } from "@/types/firestore";
 
 export const PLATFORM_SOURCING_VENDOR_ID = "buylo-platform-sourcing";
 export const SUPPLIER_LISTING_DATA_VERSION = 1;
+export type PublicSupplierFilter = "alibaba" | "1688";
 export function isPublishableSupplierProduct(result: SupplierProductResult): boolean {
   const hasPrice = Boolean(result.sourcePrice) || result.variants.some((variant) => Boolean(variant.price));
   return Boolean(result.supplierProductId.trim() && result.title.trim() && result.supplierUrl && result.images.length && hasPrice && result.availability !== "unavailable");
@@ -35,14 +37,19 @@ function customerSellingPrice(price: NonNullable<SupplierProductResult["sourcePr
   return makeMoney(amountMinor, "NGN");
 }
 
-export async function getFeaturedPlatformListings(): Promise<VendorListingDocument[]> {
+export async function getVerifiedPlatformListings(supplier?: PublicSupplierFilter): Promise<VendorListingDocument[]> {
   const snapshot = await getFirebaseAdminFirestore().collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
   const candidates = snapshot.docs.map((doc) => {
     const data = doc.data() as VendorListingDocument;
     const title = sanitizeCustomerText(data.title) ?? "Featured BUYLO product";
     return { ...data, id: doc.id, title, description: sanitizeCustomerText(data.description) ?? "Discover this product through BUYLO.", shortDescription: sanitizeCustomerText(data.shortDescription), categoryIds: data.categoryIds.length ? data.categoryIds : marketplaceCategoryIds(title), variantSummaries: data.variantSummaries.map((variant) => ({ ...variant, title: sanitizeCustomerText(variant.title) ?? "Available option" })) };
-  }).filter((product) => product.publicationStatus === "published" && product.supplierVerificationStatus === "verified" && product.supplierDataVersion === SUPPLIER_LISTING_DATA_VERSION && product.images.some((image) => image.url) && !/^(logo|diy|sample|test|custom|packaging|spare part|accessory)$/i.test(product.title.trim()));
-  const unique = [...new Map(candidates.flatMap((product) => { const image = product.images.find((item) => item.isPrimary)?.url ?? product.images[0]?.url; return image ? [[image, product] as const] : []; })).values()];
+  }).filter((product) => product.publicationStatus === "published" && product.supplierVerificationStatus === "verified" && product.supplierDataVersion === SUPPLIER_LISTING_DATA_VERSION && (!supplier || product.supplierSource?.supplierId === supplier) && product.images.some((image) => image.url) && !/^(logo|diy|sample|test|custom|packaging|spare part|accessory)$/i.test(product.title.trim()));
+  return candidates;
+}
+
+export async function getFeaturedPlatformListings(): Promise<VendorListingDocument[]> {
+  const candidates = await getVerifiedPlatformListings();
+  const unique = [...new Map(candidates.map((product) => [product.id, product] as const)).values()];
   const categoryOrder = [...new Set(unique.flatMap((product) => product.categoryIds))].sort();
   const selected: VendorListingDocument[] = [];
   const categoryCounts = new Map<string, number>();
@@ -57,7 +64,7 @@ export async function getFeaturedPlatformListings(): Promise<VendorListingDocume
 export async function ensurePlatformSupplierListing(provider: string, result: SupplierProductResult, categoryIds = marketplaceCategoryIds(`${result.title} ${result.description ?? ""}`)): Promise<VendorListingDocument | null> {
   if (!isPublishableSupplierProduct(result)) return null;
   const price = result.sourcePrice ? customerSellingPrice(result.sourcePrice) : undefined;
-  const variantSummaries = result.variants.flatMap((variant) => variant.price ? [{ id: variant.id, title: sanitizeCustomerText(variant.name) ?? "Available option", sku: variant.sourceSku ?? `BUYLO-${variant.id}`, price: customerSellingPrice(variant.price) }] : []);
+  const variantSummaries = result.variants.flatMap((variant) => variant.price ? [{ id: variant.id, title: sanitizeCustomerText(variant.name) ?? "Available option", sku: variant.sourceSku ?? `BUYLO-${variant.id}`, price: customerSellingPrice(variant.price), available: variant.available !== false }] : []);
   if (!price && !variantSummaries.length) return null;
   const db = getFirebaseAdminFirestore();
   const productId = `source_${createHash("sha256").update(`${provider}:${result.supplierProductId}`).digest("hex").slice(0, 40)}`;
@@ -84,4 +91,26 @@ export async function ensurePlatformSupplierListing(provider: string, result: Su
     result.variants.forEach((variant) => transaction.set(productRef.collection("variants").doc(variant.id), withoutUndefined({ sku: variant.sourceSku ?? `BUYLO-${variant.id}`, title: sanitizeCustomerText(variant.name) ?? "Available option", attributes: variant.attributes, sellingPrice: variant.price ? customerSellingPrice(variant.price) : price, status: variant.available === false ? "inactive" : "active", createdAt: now, updatedAt: now })));
   });
   return listing;
+}
+
+const SUPPLIER_DATA_STALE_MS = 30 * 60 * 1000;
+
+export async function getSupplierProductForListing(listing: VendorListingDocument): Promise<SupplierProductDocument | null> {
+  const supplierProductId = listing.supplierSource?.supplierProductId;
+  if (!supplierProductId) return null;
+  const snapshot = await getFirebaseAdminFirestore().collection("supplierProducts").doc(supplierProductId).get();
+  return snapshot.exists ? ({ id: snapshot.id, ...snapshot.data() } as SupplierProductDocument) : null;
+}
+
+export async function refreshPlatformSupplierListing(product: VendorListingDocument): Promise<VendorListingDocument> {
+  if (product.vendorId !== PLATFORM_SOURCING_VENDOR_ID || !product.supplierSource) return product;
+  const sourceSnapshot = await getFirebaseAdminFirestore().collection("internalSupplierListings").doc(product.id).get();
+  const source = sourceSnapshot.data() as { provider?: string; externalProductId?: string; lastSyncedAt?: Timestamp } | undefined;
+  if (!source?.provider || !source.externalProductId || (source.lastSyncedAt?.toMillis() ?? 0) > Date.now() - SUPPLIER_DATA_STALE_MS) return product;
+  const adapter = resolveSupplierAdapter(source.provider);
+  if (!adapter?.getProduct) throw new Error("Supplier detail refresh is unavailable.");
+  assertSupplierCapability(adapter, "productDetails");
+  const result = await adapter.getProduct({ supplierId: source.provider }, source.externalProductId);
+  if (result.supplierProductId !== source.externalProductId) throw new Error("Supplier identity changed during refresh.");
+  return (await ensurePlatformSupplierListing(source.provider, result, product.categoryIds)) ?? product;
 }
