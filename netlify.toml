@@ -2,6 +2,9 @@
   command = "npm run build"
   publish = ".next"
 
+[functions]
+  directory = "netlify/functions"
+
 [build.environment]
   NODE_VERSION = "24.12.0"
   # Firebase web configuration is intentionally public and is embedded in the browser bundle by Next.js.
