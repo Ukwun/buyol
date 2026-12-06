@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { Timestamp } from "firebase-admin/firestore";
+import { QuerySnapshot, Timestamp } from "firebase-admin/firestore";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
 import { calculateConfiguredPrice } from "@/lib/pricing";
 import { supplierProductSchema, vendorListingSchema } from "@/features/schemas";
@@ -76,12 +76,7 @@ function publishableVariants(variants: SupplierProductResult["variants"]): Array
 
 export async function getVerifiedPlatformListings(supplier?: PublicSupplierFilter): Promise<VendorListingDocument[]> {
   const db = getFirebaseAdminFirestore();
-  let snapshot = await db.collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
-  if (snapshot.empty) {
-    await refreshStorefrontCatalogue();
-    snapshot = await db.collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
-  }
-  const candidates = snapshot.docs.flatMap((doc) => {
+  const readCandidates = (snapshot: QuerySnapshot): VendorListingDocument[] => snapshot.docs.flatMap((doc) => {
     const data = doc.data() as VendorListingDocument;
     const title = sanitizeCustomerText(data.title);
     if (!title) return [];
@@ -98,6 +93,14 @@ export async function getVerifiedPlatformListings(supplier?: PublicSupplierFilte
       }),
     }];
   }).filter((product) => product.publicationStatus === "published" && product.supplierVerificationStatus === "verified" && product.supplierDataVersion === SUPPLIER_LISTING_DATA_VERSION && (!supplier || product.supplierSource?.supplierId === supplier) && product.images.some((image) => image.url) && !/^(logo|diy|sample|test|custom|packaging|spare part|accessory)$/i.test(product.title.trim()));
+
+  let snapshot = await db.collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
+  let candidates = readCandidates(snapshot);
+  if (!candidates.length) {
+    await refreshStorefrontCatalogue();
+    snapshot = await db.collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
+    candidates = readCandidates(snapshot);
+  }
   return candidates;
 }
 
