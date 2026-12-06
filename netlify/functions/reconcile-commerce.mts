@@ -32,16 +32,6 @@ export default async function reconcileCommerce(request: Request): Promise<void>
     exceptions: result.exceptions,
   });
 
-  const ingestionEndpoint = new URL("/api/internal/jobs/supplier-ingestion", siteUrl);
-  const ingestionResponse = await fetch(ingestionEndpoint, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(50_000),
-  });
-  if (!ingestionResponse.ok) {
-    throw new Error(`Scheduled supplier ingestion returned HTTP ${ingestionResponse.status}.`);
-  }
-  console.info("Supplier ingestion batch completed.", await ingestionResponse.json());
 }
 
 export const config = {
