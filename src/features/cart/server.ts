@@ -2,6 +2,7 @@ import "server-only";
 
 import { Timestamp } from "firebase-admin/firestore";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
+import { getAuthenticatedServerUser } from "@/lib/auth/session";
 import { cartMutationSchema } from "@/features/schemas";
 import { getEligiblePublishedProduct } from "@/features/catalog/server";
 import { availableQuantity } from "@/features/inventory/server";
@@ -19,8 +20,10 @@ async function resolveItem(input: { listingId: string; variantId?: string; quant
   return { product, sku, variant, price, available };
 }
 
-export async function getCart(customerId: string): Promise<{ items: CartViewItem[]; currencies: string[] }> {
-  const db = getFirebaseAdminFirestore(); const snapshot = await db.collection("carts").doc(customerId).collection("items").orderBy("updatedAt", "desc").get();
+export async function getCart(customerId?: string): Promise<{ items: CartViewItem[]; currencies: string[] }> {
+  const resolvedCustomerId = customerId ?? (await getAuthenticatedServerUser())?.uid;
+  if (!resolvedCustomerId) throw new Error("Authentication required.");
+  const db = getFirebaseAdminFirestore(); const snapshot = await db.collection("carts").doc(resolvedCustomerId).collection("items").orderBy("updatedAt", "desc").get();
   const items: CartViewItem[] = [];
   for (const doc of snapshot.docs) { const item = { id: doc.id, ...doc.data() } as CartItemDocument; try { const resolved = await resolveItem(item); items.push({ ...item, title: resolved.product.title, variantTitle: resolved.variant?.title, image: resolved.product.images.find((image) => image.isPrimary) ?? resolved.product.images[0], unitPrice: resolved.price, available: resolved.available, availability: "available" }); } catch { items.push({ ...item, title: "Unavailable product", unitPrice: undefined, available: 0, availability: "unavailable" }); } }
   return { items, currencies: [...new Set(items.map((item) => item.unitPrice?.currency).filter(Boolean) as string[])] };
