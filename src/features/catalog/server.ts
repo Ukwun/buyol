@@ -6,7 +6,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
 import { hasVendorPermission } from "@/lib/permissions";
 import { marketplaceCategoryIds } from "./marketplace-categories";
-import { getVerifiedPlatformListings, PLATFORM_SOURCING_VENDOR_ID } from "@/features/suppliers/listings";
+import { getVerifiedPlatformListings, ingestSupplierCatalogueBatch, PLATFORM_SOURCING_VENDOR_ID } from "@/features/suppliers/listings";
 import { makeMoney } from "@/lib/money";
 import { vendorProductInputSchema } from "@/features/schemas";
 import type { ProductVariantSummary, VendorListingDocument } from "@/types/firestore";
@@ -163,6 +163,13 @@ export async function listPublishedProducts(search?: string, categoryId?: string
 }
 
 export async function listPublicMarketplaceProducts(search?: string, categoryId?: string, supplier?: "alibaba" | "1688", sort: "newest" | "price-low" | "price-high" = "newest", page = 1, pageSize = 24): Promise<VendorListingDocument[]> {
+  if (page > 1) {
+    const providers = supplier ? [supplier] : page % 2 === 0 ? ["1688" as const] : ["alibaba" as const];
+    const query = search?.trim() || "popular products";
+    await Promise.all(providers.map((provider) => ingestSupplierCatalogueBatch(provider, query, page, 8).catch((error) => {
+      console.error("Unable to ingest the next supplier catalogue page.", { provider, page, error: error instanceof Error ? error.message : "unknown error" });
+    })));
+  }
   const [published, supplierListings] = await Promise.all([listPublishedProducts(search, categoryId), getVerifiedPlatformListings(supplier)]);
   const normalizedSearch = search?.trim().toLowerCase();
   const filteredFeatured = supplierListings.filter((product) => !categoryId || product.categoryIds.includes(categoryId)).filter((product) => !normalizedSearch || `${product.title} ${product.shortDescription ?? ""} ${product.brand ?? ""} ${(product.tags ?? []).join(" ")}`.toLowerCase().includes(normalizedSearch));

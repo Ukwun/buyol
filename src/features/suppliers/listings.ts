@@ -26,29 +26,9 @@ async function refreshStorefrontCatalogue(): Promise<void> {
   if (storefrontRefresh) return storefrontRefresh;
   storefrontRefresh = (async () => {
     const queries = ["wireless headphones", "smart watch", "sneakers", "handbag"];
-    for (const provider of ["1688", "alibaba"] as const) {
-      const adapter = resolveSupplierAdapter(provider);
-      if (!adapter?.searchProducts || !adapter.getProduct) continue;
-      try {
-        assertSupplierCapability(adapter, "productSearch");
-        assertSupplierCapability(adapter, "productDetails");
-        for (const query of queries) {
-          const searchResults = await adapter.searchProducts({ supplierId: provider }, query, { page: 1, limit: 4 });
-          for (const result of searchResults.slice(0, 4)) {
-            const reference = provider === "alibaba" ? result.supplierUrl : result.supplierProductId;
-            if (!reference) continue;
-            try {
-              const detail = await adapter.getProduct({ supplierId: provider }, reference);
-              const canonical = mergeVerifiedSupplierProductDetails(result, detail);
-              if (canonical && isPublishableSupplierProduct(canonical)) await ensurePlatformSupplierListing(provider, canonical, marketplaceCategoryIds(canonical.title));
-            } catch (error) {
-              console.error("[supplier-storefront] canonical product skipped", { provider, query, productId: result.supplierProductId, error: error instanceof Error ? error.message : "unknown error" });
-            }
-          }
-        }
-      } catch (error) {
-        console.error("[supplier-storefront] provider refresh unavailable", { provider, error: error instanceof Error ? error.message : "unknown error" });
-      }
+    for (const provider of ["1688", "alibaba"] as const) for (const query of queries) {
+      try { await ingestSupplierCatalogueBatch(provider, query, 1, 4); }
+      catch (error) { console.error("[supplier-storefront] provider refresh unavailable", { provider, query, error: error instanceof Error ? error.message : "unknown error" }); }
     }
   })().finally(() => { storefrontRefresh = undefined; });
   return storefrontRefresh;
@@ -152,6 +132,27 @@ export async function ensurePlatformSupplierListing(provider: string, result: Su
     validVariants.forEach((variant) => transaction.set(db.collection("supplierProducts").doc(supplierProductId).collection("variants").doc(variant.id), withoutUndefined({ externalVariantId: variant.externalVariantId, name: variant.name, options: variant.options, sourceSku: variant.sourceSku, price: variant.price, available: variant.available, updatedAt: now })));
   });
   return listing;
+}
+
+export async function ingestSupplierCatalogueBatch(provider: "1688" | "alibaba", query: string, page: number, limit = 12): Promise<{ provider: string; query: string; page: number; fetched: number; published: number; skipped: number }> {
+  const adapter = resolveSupplierAdapter(provider);
+  if (!adapter?.searchProducts || !adapter.getProduct) throw new Error(`${provider} catalogue integration is unavailable.`);
+  assertSupplierCapability(adapter, "productSearch");
+  assertSupplierCapability(adapter, "productDetails");
+  const results = await adapter.searchProducts({ supplierId: provider }, query, { page, limit });
+  let published = 0;
+  for (const result of results.slice(0, limit)) {
+    const reference = provider === "alibaba" ? result.supplierUrl : result.supplierProductId;
+    if (!reference) continue;
+    try {
+      const detail = await adapter.getProduct({ supplierId: provider }, reference);
+      const canonical = mergeVerifiedSupplierProductDetails(result, detail);
+      if (canonical && isPublishableSupplierProduct(canonical) && await ensurePlatformSupplierListing(provider, canonical, marketplaceCategoryIds(canonical.title))) published += 1;
+    } catch (error) {
+      console.error("[supplier-ingestion] canonical product skipped", { provider, query, page, productId: result.supplierProductId, error: error instanceof Error ? error.message : "unknown error" });
+    }
+  }
+  return { provider, query, page, fetched: results.length, published, skipped: Math.max(0, results.length - published) };
 }
 
 const SUPPLIER_DATA_STALE_MS = 30 * 60 * 1000;
