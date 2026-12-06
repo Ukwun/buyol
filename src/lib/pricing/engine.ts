@@ -30,7 +30,7 @@ export interface PricingResult {
 }
 
 function nonNegativeBps(value: number, name: string): number {
-  if (!Number.isSafeInteger(value) || value < 0 || value > 100_000) throw new Error(`${name} must be a safe basis-point value.`);
+  if (!Number.isSafeInteger(value) || value < 0 || value > 10_000) throw new Error(`${name} must be a whole-number basis-point value from 0 to 10000.`);
   return value;
 }
 
@@ -82,20 +82,26 @@ export function calculatePrice(sourcePrice: Money, assumptions: PricingCostAssum
   };
 }
 
-function envInteger(name: string, fallback: number): number {
+function envInteger(name: string, fallback?: number): number {
   const value = process.env[name];
-  if (!value) return fallback;
-  const parsed = Number.parseInt(value, 10);
+  if (value === undefined || value.trim() === "") {
+    if (fallback !== undefined) return fallback;
+    throw new Error(`${name} must be configured as an integer.`);
+  }
+  if (!/^-?\d+$/.test(value.trim())) throw new Error(`${name} must contain only a whole-number integer.`);
+  const parsed = Number(value.trim());
   if (!Number.isSafeInteger(parsed)) throw new Error(`${name} must be a safe integer.`);
   return parsed;
 }
 
-function envMoney(name: string, currency: Money["currency"]): Money {
-  return makeMoney(envInteger(name, 0), currency);
+function envMoney(name: string, currency: Money["currency"], fallback = 0): Money {
+  const amount = envInteger(name, fallback);
+  if (amount < 0) throw new Error(`${name} must be a non-negative amount in minor units.`);
+  return makeMoney(amount, currency);
 }
 
 export function pricingAssumptionsFromEnvironment(): PricingCostAssumptions {
-  const targetCurrency = (process.env.BUYLO_PRICING_CURRENCY ?? "NGN").toUpperCase();
+  const targetCurrency = (process.env.BUYLO_PRICING_CURRENCY ?? "NGN").trim().toUpperCase();
   assertCurrencyCode(targetCurrency);
   const target = targetCurrency as Money["currency"];
   const rates: ExchangeRateSnapshot[] = [];
@@ -108,14 +114,14 @@ export function pricingAssumptionsFromEnvironment(): PricingCostAssumptions {
   return {
     targetCurrency,
     internationalShipping: envMoney("BUYLO_INTERNATIONAL_SHIPPING_MINOR", target),
-    customsBps: envInteger("BUYLO_CUSTOMS_BPS", 0),
+    customsBps: nonNegativeBps(envInteger("BUYLO_CUSTOMS_BPS", 0), "Customs cost"),
     localDelivery: envMoney("BUYLO_LOCAL_DELIVERY_MINOR", target),
-    paymentProcessingBps: envInteger("BUYLO_PAYMENT_PROCESSING_BPS", 0),
+    paymentProcessingBps: nonNegativeBps(envInteger("BUYLO_PAYMENT_PROCESSING_BPS", 0), "Payment processing fee"),
     paymentProcessingFixed: envMoney("BUYLO_PAYMENT_PROCESSING_FIXED_MINOR", target),
-    operatingCostBps: envInteger("BUYLO_OPERATING_COST_BPS", 0),
-    requiredProfitMarginBps: envInteger("BUYLO_REQUIRED_PROFIT_MARGIN_BPS", 2_000),
-    minimumProfitMarginBps: envInteger("BUYLO_MINIMUM_PROFIT_MARGIN_BPS", 0),
-    promotionDiscountBps: envInteger("BUYLO_PROMOTION_DISCOUNT_BPS", 2_000),
+    operatingCostBps: nonNegativeBps(envInteger("BUYLO_OPERATING_COST_BPS", 0), "Operating cost"),
+    requiredProfitMarginBps: nonNegativeBps(envInteger("BUYLO_REQUIRED_PROFIT_MARGIN_BPS", 2_000), "Required profit margin"),
+    minimumProfitMarginBps: nonNegativeBps(envInteger("BUYLO_MINIMUM_PROFIT_MARGIN_BPS", 0), "Minimum profit margin"),
+    promotionDiscountBps: nonNegativeBps(envInteger("BUYLO_PROMOTION_DISCOUNT_BPS", 2_000), "Promotion discount"),
     exchangeRates: rates,
   };
 }
