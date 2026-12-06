@@ -1,5 +1,5 @@
 [build]
-  command = "git rev-parse HEAD && sed -n '1,12p' 'src/app/(storefront)/cart/page.tsx' && npm run build"
+  command = "npm run build"
   publish = ".next"
 
 [build.environment]
