@@ -21,23 +21,44 @@ export async function GET(request: Request) {
     assertSupplierCapability(adapter, "productDetails");
     if (!adapter.getProduct) return NextResponse.json({ error: "Supplier product details are unavailable." }, { status: 501 });
     const getProduct = adapter.getProduct;
+    const canonicalFailures: string[] = [];
     const canonicalResults = await Promise.all(results.slice(0, Math.min(input.limit, 8)).map(async (result) => {
       try {
         const reference = input.supplier === "alibaba" ? result.supplierUrl : result.supplierProductId;
-        if (!reference) return null;
+        if (!reference) {
+          canonicalFailures.push(`${result.supplierProductId}:missing-detail-reference`);
+          return null;
+        }
         const detail = await getProduct({ supplierId: input.supplier }, reference);
         const canonical = mergeVerifiedSupplierProductDetails(result, detail);
-        if (!canonical) return null;
+        if (!canonical) {
+          canonicalFailures.push(`${result.supplierProductId}:supplier-identity-mismatch`);
+          return null;
+        }
         // The provider has already performed the search. Do not re-filter the
         // canonical record by Latin-language tokens: 1688 titles may be
         // localized, while the exact supplier identity and canonical detail
         // response are still verified below.
-        return isPublishableSupplierProduct(canonical) ? canonical : null;
-      } catch {
+        if (!isPublishableSupplierProduct(canonical)) {
+          canonicalFailures.push(`${result.supplierProductId}:missing-title-image-url-or-price`);
+          return null;
+        }
+        return canonical;
+      } catch (error) {
+        canonicalFailures.push(`${result.supplierProductId}:${error instanceof Error ? error.message : "detail-request-failed"}`);
         return null;
       }
     }));
     const relevantResults = canonicalResults.filter((result): result is NonNullable<typeof result> => result !== null);
+    if (canonicalFailures.length) {
+      console.error("[supplier-search] canonical detail failures", {
+        supplier: input.supplier,
+        query: input.q,
+        providerResults: results.length,
+        canonicalResults: relevantResults.length,
+        failures: canonicalFailures.slice(0, 8),
+      });
+    }
     const persisted = await Promise.allSettled(relevantResults.map((result) => ensurePlatformSupplierListing(input.supplier, result, marketplaceCategoryIds(result.title))));
     const persistenceFailures = persisted.filter((result): result is PromiseRejectedResult => result.status === "rejected");
     if (persistenceFailures.length) {
