@@ -41,9 +41,9 @@ export async function getAuthenticatedServerUser(): Promise<AuthenticatedServerU
   }
 }
 
-export async function requireCustomerSession(): Promise<AuthenticatedServerUser> {
+export async function requireCustomerSession(redirectTo = "/account"): Promise<AuthenticatedServerUser> {
   const currentUser = await getAuthenticatedServerUser();
-  if (!currentUser) redirect("/sign-in?redirect=%2Faccount");
+  if (!currentUser) redirect(`/sign-in?redirect=${encodeURIComponent(redirectTo)}`);
   return currentUser;
 }
 
