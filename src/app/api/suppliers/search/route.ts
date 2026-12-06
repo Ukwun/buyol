@@ -3,6 +3,7 @@ import { z } from "zod";
 import { assertRateLimit } from "@/lib/security/rate-limit";
 import { assertSupplierCapability, resolveSupplierAdapter } from "@/features/suppliers/adapters";
 import { ensurePlatformSupplierListing, isPublishableSupplierProduct } from "@/features/suppliers/listings";
+import { mergeVerifiedSupplierProductDetails } from "@/features/suppliers/providers";
 import { marketplaceCategoryIds } from "@/features/catalog/marketplace-categories";
 
 const querySchema = z.object({ supplier: z.enum(["alibaba", "1688", "temu"]), q: z.string().trim().min(2).max(120), page: z.coerce.number().int().min(1).max(25).default(1), limit: z.coerce.number().int().min(1).max(40).default(20) });
@@ -25,16 +26,29 @@ export async function GET(request: Request) {
         const reference = input.supplier === "alibaba" ? result.supplierUrl : result.supplierProductId;
         if (!reference) return null;
         const detail = await getProduct({ supplierId: input.supplier }, reference);
-        const canonical = { ...detail, supplierProductId: detail.supplierProductId || result.supplierProductId, supplierUrl: detail.supplierUrl ?? result.supplierUrl, sourcePrice: detail.sourcePrice ?? result.sourcePrice, variants: detail.variants.length ? detail.variants : result.variants };
-        const tokens = input.q.toLowerCase().split(/\s+/).filter((token) => token.length > 2);
-        const searchable = `${canonical.title} ${canonical.description ?? ""}`.toLowerCase();
-        return tokens.some((token) => searchable.includes(token)) && isPublishableSupplierProduct(canonical) ? canonical : null;
+        const canonical = mergeVerifiedSupplierProductDetails(result, detail);
+        if (!canonical) return null;
+        // The provider has already performed the search. Do not re-filter the
+        // canonical record by Latin-language tokens: 1688 titles may be
+        // localized, while the exact supplier identity and canonical detail
+        // response are still verified below.
+        return isPublishableSupplierProduct(canonical) ? canonical : null;
       } catch {
         return null;
       }
     }));
     const relevantResults = canonicalResults.filter((result): result is NonNullable<typeof result> => result !== null);
     const persisted = await Promise.allSettled(relevantResults.map((result) => ensurePlatformSupplierListing(input.supplier, result, marketplaceCategoryIds(result.title))));
+    const persistenceFailures = persisted.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (persistenceFailures.length) {
+      console.error("[supplier-search] listing persistence failures", {
+        supplier: input.supplier,
+        query: input.q,
+        providerResults: results.length,
+        canonicalResults: relevantResults.length,
+        failures: persistenceFailures.map((failure) => failure.reason instanceof Error ? failure.reason.message : "unknown persistence failure"),
+      });
+    }
     const listings = persisted.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
     const start = (input.page - 1) * input.limit;
     const pagedResults = input.supplier === "temu" ? listings.slice(start, start + input.limit) : listings.slice(0, input.limit);

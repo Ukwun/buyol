@@ -20,6 +20,11 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function identifier(value: unknown): string | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return text(value);
+}
+
 export function sanitizeCustomerText(value: unknown): string | undefined {
   const valueText = text(value);
   if (!valueText) return undefined;
@@ -32,7 +37,8 @@ export function sanitizeCustomerText(value: unknown): string | undefined {
 }
 
 function decimalToMinor(value: unknown, currency: string | undefined): Money | undefined {
-  const raw = typeof value === "number" && Number.isFinite(value) ? String(value) : text(value);
+  const rawValue = typeof value === "number" && Number.isFinite(value) ? String(value) : text(value);
+  const raw = rawValue?.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/)?.[0];
   if (!raw || !currency) return undefined;
   const normalizedCurrency = currency.toUpperCase();
   try {
@@ -51,11 +57,32 @@ function moneyFrom(value: unknown, currency: unknown): Money | undefined {
   return decimalToMinor(value, code);
 }
 
+function firstNumericPrice(value: unknown): unknown {
+  if (typeof value === "number" || typeof value === "string") return value;
+  const record = asRecord(value);
+  const tiers = Array.isArray(record.tiers) ? record.tiers : [];
+  const firstTier = asRecord(tiers[0]);
+  if (firstTier.price !== undefined) return firstTier.price;
+  const ranges = Array.isArray(record.ranges) ? record.ranges : [];
+  const firstRange = asRecord(ranges[0]);
+  if (firstRange.price !== undefined) return firstRange.price;
+  if (record.value !== undefined) return record.value;
+  if (record.amount !== undefined) return record.amount;
+  if (record.range !== undefined) return String(record.range).match(/-?\d+(?:\.\d+)?/)?.[0];
+  return undefined;
+}
+
+function priceFromRecord(raw: Record<string, unknown>, currency: string | undefined): Money | undefined {
+  const priceInfo = asRecord(raw.priceInfo);
+  const price = firstNumericPrice(raw.price) ?? firstNumericPrice(raw.price_range)?.toString().match(/-?\d+(?:\.\d+)?/)?.[0] ?? raw.price_min ?? raw.min_price ?? priceInfo.price ?? priceInfo.priceInteger;
+  return moneyFrom(price, currency);
+}
+
 function imageList(value: unknown): ProductImage[] {
   const values = Array.isArray(value) ? value : value ? [value] : [];
   return values.flatMap((item, index) => {
     const record = item && typeof item === "object" ? item as Record<string, unknown> : {};
-    const url = typeof item === "string" ? item : text(record.url ?? record.image_url ?? record.imageURI ?? record.fullPathImageURI ?? record.searchImageURI ?? record.pic_url);
+    const url = typeof item === "string" ? item : text(record.url ?? record.image_url ?? record.imageURI ?? record.fullPathImageURI ?? record.searchImageURI ?? record.pic_url ?? record.image);
     return url?.startsWith("http") ? [{ url, sortOrder: index, isPrimary: index === 0 }] : [];
   });
 }
@@ -96,30 +123,46 @@ function productFrom(raw: Record<string, unknown>, fallbackProvider: "alibaba" |
   if (fallbackProvider === "1688") ali1688ProductResponseSchema.parse(raw);
   const nestedProduct = asRecord(raw.data);
   if (Object.keys(nestedProduct).length) raw = { ...raw, ...nestedProduct };
-  const id = text(raw.product_id ?? raw.productId ?? raw.id ?? raw.offer_id ?? raw.offerId ?? raw.item_id) ?? "";
+  const id = identifier(raw.product_id ?? raw.productId ?? raw.id ?? raw.offer_id ?? raw.offerId ?? raw.item_id) ?? "";
   const title = sanitizeCustomerText(raw.title ?? raw.name ?? raw.subject) ?? "";
   const fallbackCurrency = fallbackProvider === "1688" ? "CNY" : undefined;
-  const priceInfo = asRecord(raw.priceInfo);
   const currency = text(raw.currency ?? raw.price_currency ?? asRecord(raw.price).currency) ?.toUpperCase() ?? fallbackCurrency;
-  const priceValue = typeof raw.price === "object" ? asRecord(raw.price).value ?? asRecord(raw.price).amount : raw.price ?? raw.price_min ?? raw.min_price ?? priceInfo.price ?? priceInfo.priceInteger;
-  const price = moneyFrom(priceValue, currency);
+  const price = priceFromRecord(raw, currency);
   const url = text(raw.url ?? raw.product_url ?? raw.productUrl ?? raw.detail_url ?? raw.detailUrl ?? raw.promotionURL);
   const available = raw.in_stock === true || ["available", "in_stock", "instock"].includes(String(raw.availability ?? "").toLowerCase());
   const unavailable = raw.in_stock === false || ["unavailable", "out_of_stock", "sold_out"].includes(String(raw.availability ?? "").toLowerCase());
   const variants: SupplierProductVariant[] = [];
-  const rawVariants = Array.isArray(raw.variants) ? raw.variants : Array.isArray(raw.options) ? raw.options : [];
-  rawVariants.forEach((variant, index) => {
+  const rawVariants = Array.isArray(raw.variants) ? raw.variants : Array.isArray(raw.skus) ? raw.skus : [];
+  rawVariants.forEach((variant) => {
     const item = asRecord(variant);
-    const variantId = text(item.id ?? item.variant_id ?? item.sku) ?? `variant-${index + 1}`;
-    const variantName = sanitizeCustomerText(item.title ?? item.name) ?? variantId;
-    const options = Array.isArray(item.options) ? item.options.filter((option): option is string => typeof option === "string") : [];
-    variants.push({ id: variantId, externalVariantId: text(item.variant_id ?? item.id ?? item.sku) ?? variantId, name: variantName, options, attributes: asRecord(item.attributes) as Record<string, string>, sourceSku: text(item.sku), price: moneyFrom(item.price, item.currency ?? currency), available: item.in_stock === false ? false : item.in_stock === true ? true : undefined });
+    const variantId = identifier(item.variant_id ?? item.sku_id ?? item.id ?? item.sku);
+    const rawOptions = item.options ?? item.attributes;
+    const options = Array.isArray(rawOptions) ? rawOptions.flatMap((option) => {
+      if (typeof option === "string" || typeof option === "number") return [String(option)];
+      const optionRecord = asRecord(option);
+      return [text(optionRecord.name ?? optionRecord.value)].filter((value): value is string => Boolean(value));
+    }) : [];
+    const variantName = sanitizeCustomerText(item.title ?? item.name ?? options.join(" / "));
+    if (!variantId || !variantName) return;
+    const attributes = Object.fromEntries(Object.entries(asRecord(item.attributes)).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+    variants.push({ id: variantId, externalVariantId: variantId, name: variantName, options, attributes, sourceSku: text(item.sku ?? item.sku_id), price: priceFromRecord(item, text(item.currency)?.toUpperCase() ?? currency), available: item.stock !== undefined ? Number(item.stock) > 0 : item.in_stock === false ? false : item.in_stock === true ? true : undefined });
   });
-  return { supplier: fallbackProvider, supplierProductId: id, title, description: sanitizeCustomerText(raw.description) ?? null, images: imageList(raw.images ?? raw.image_urls ?? raw.image_url ?? raw.offerPicUrl ?? raw.odPicUrl ?? raw.pic_url), sourcePrice: price ?? null, availability: available ? "available" : unavailable ? "unavailable" : "unknown", supplierUrl: url ?? null, variants, lastFetchedAt: new Date().toISOString(), websitePrice: price ? calculateWebsitePrice(price) : undefined, metadata: { provider: fallbackProvider, original: raw } };
+  const range = Array.isArray(raw.price_range) ? raw.price_range.map((entry) => moneyFrom(asRecord(entry).price, currency)).filter((value): value is Money => Boolean(value)) : [];
+  return { supplier: fallbackProvider, supplierProductId: id, title, description: sanitizeCustomerText(raw.description) ?? null, images: imageList(raw.images ?? raw.image_urls ?? raw.image_url ?? raw.offerPicUrl ?? raw.odPicUrl ?? raw.pic_url ?? raw.image), sourcePrice: price ?? range[0] ?? null, sourcePriceRange: range.length > 1 ? { min: range.reduce((a, b) => a.amountMinor < b.amountMinor ? a : b), max: range.reduce((a, b) => a.amountMinor > b.amountMinor ? a : b) } : undefined, availability: available ? "available" : unavailable ? "unavailable" : "unknown", supplierUrl: url ?? null, variants, lastFetchedAt: new Date().toISOString(), websitePrice: price ? calculateWebsitePrice(price) : undefined, metadata: { provider: fallbackProvider, original: raw } };
 }
 
 export function calculateWebsitePrice(price: Money): Money {
   return calculateConfiguredPrice(price).finalCustomerPrice;
+}
+
+export function mergeVerifiedSupplierProductDetails(searchResult: SupplierProductResult, detailResult: SupplierProductResult): SupplierProductResult | null {
+  if (detailResult.supplier !== searchResult.supplier || !detailResult.supplierProductId || detailResult.supplierProductId !== searchResult.supplierProductId) return null;
+  return {
+    ...detailResult,
+    supplierUrl: detailResult.supplierUrl ?? searchResult.supplierUrl,
+    sourcePrice: detailResult.sourcePrice ?? searchResult.sourcePrice,
+    variants: detailResult.variants.length ? detailResult.variants : searchResult.variants,
+  };
 }
 
 function detailRecord(body: unknown): Record<string, unknown> {
