@@ -7,7 +7,7 @@ import { calculateConfiguredPrice } from "@/lib/pricing";
 import { supplierProductSchema, vendorListingSchema } from "@/features/schemas";
 import { marketplaceCategoryIds } from "@/features/catalog/marketplace-categories";
 import { deterministicSupplierProductId, normalizeSupplierProduct } from "./normalization";
-import { sanitizeCustomerText } from "./providers";
+import { mergeVerifiedSupplierProductDetails, sanitizeCustomerText } from "./providers";
 import { assertSupplierCapability, resolveSupplierAdapter } from "./adapters";
 import type { SupplierProductResult } from "./adapters";
 import type { SupplierProductDocument, VendorListingDocument } from "@/types/firestore";
@@ -18,6 +18,40 @@ export type PublicSupplierFilter = "alibaba" | "1688";
 export function isPublishableSupplierProduct(result: SupplierProductResult): boolean {
   const hasPrice = Boolean(result.sourcePrice) || result.variants.some((variant) => Boolean(variant.price));
   return Boolean(result.supplierProductId.trim() && result.title.trim() && result.supplierUrl && result.images.length && hasPrice && result.availability !== "unavailable");
+}
+
+let storefrontRefresh: Promise<void> | undefined;
+
+async function refreshStorefrontCatalogue(): Promise<void> {
+  if (storefrontRefresh) return storefrontRefresh;
+  storefrontRefresh = (async () => {
+    const queries = ["wireless headphones", "smart watch", "sneakers", "handbag"];
+    for (const provider of ["1688", "alibaba"] as const) {
+      const adapter = resolveSupplierAdapter(provider);
+      if (!adapter?.searchProducts || !adapter.getProduct) continue;
+      try {
+        assertSupplierCapability(adapter, "productSearch");
+        assertSupplierCapability(adapter, "productDetails");
+        for (const query of queries) {
+          const searchResults = await adapter.searchProducts({ supplierId: provider }, query, { page: 1, limit: 4 });
+          for (const result of searchResults.slice(0, 4)) {
+            const reference = provider === "alibaba" ? result.supplierUrl : result.supplierProductId;
+            if (!reference) continue;
+            try {
+              const detail = await adapter.getProduct({ supplierId: provider }, reference);
+              const canonical = mergeVerifiedSupplierProductDetails(result, detail);
+              if (canonical && isPublishableSupplierProduct(canonical)) await ensurePlatformSupplierListing(provider, canonical, marketplaceCategoryIds(canonical.title));
+            } catch (error) {
+              console.error("[supplier-storefront] canonical product skipped", { provider, query, productId: result.supplierProductId, error: error instanceof Error ? error.message : "unknown error" });
+            }
+          }
+        }
+      } catch (error) {
+        console.error("[supplier-storefront] provider refresh unavailable", { provider, error: error instanceof Error ? error.message : "unknown error" });
+      }
+    }
+  })().finally(() => { storefrontRefresh = undefined; });
+  return storefrontRefresh;
 }
 function slugFor(provider: string, externalId: string): string { return `buylo-${provider}-${createHash("sha256").update(externalId).digest("hex").slice(0, 20)}`; }
 function skuFor(provider: string, externalId: string): string { return `BUYLO-${provider.toUpperCase()}-${createHash("sha256").update(externalId).digest("hex").slice(0, 12).toUpperCase()}`; }
@@ -30,12 +64,39 @@ function customerSellingPrice(price: NonNullable<SupplierProductResult["sourcePr
   return calculateConfiguredPrice(price).finalCustomerPrice;
 }
 
+function publishableVariants(variants: SupplierProductResult["variants"]): Array<SupplierProductResult["variants"][number] & { price: NonNullable<SupplierProductResult["sourcePrice"]> }> {
+  const result: Array<SupplierProductResult["variants"][number] & { price: NonNullable<SupplierProductResult["sourcePrice"]> }> = [];
+  for (const variant of variants) {
+    const title = sanitizeCustomerText(variant.name);
+    if (!variant.id.trim() || !title || !variant.price) continue;
+    result.push({ ...variant, name: title, price: variant.price });
+  }
+  return result;
+}
+
 export async function getVerifiedPlatformListings(supplier?: PublicSupplierFilter): Promise<VendorListingDocument[]> {
-  const snapshot = await getFirebaseAdminFirestore().collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
-  const candidates = snapshot.docs.map((doc) => {
+  const db = getFirebaseAdminFirestore();
+  let snapshot = await db.collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
+  if (snapshot.empty) {
+    await refreshStorefrontCatalogue();
+    snapshot = await db.collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
+  }
+  const candidates = snapshot.docs.flatMap((doc) => {
     const data = doc.data() as VendorListingDocument;
-    const title = sanitizeCustomerText(data.title) ?? "Featured BUYLO product";
-    return { ...data, id: doc.id, title, description: sanitizeCustomerText(data.description) ?? "Discover this product through BUYLO.", shortDescription: sanitizeCustomerText(data.shortDescription), categoryIds: data.categoryIds.length ? data.categoryIds : marketplaceCategoryIds(title), variantSummaries: data.variantSummaries.map((variant) => ({ ...variant, title: sanitizeCustomerText(variant.title) ?? "Available option" })) };
+    const title = sanitizeCustomerText(data.title);
+    if (!title) return [];
+    return [{
+      ...data,
+      id: doc.id,
+      title,
+      description: sanitizeCustomerText(data.description) ?? "",
+      shortDescription: sanitizeCustomerText(data.shortDescription),
+      categoryIds: Array.isArray(data.categoryIds) && data.categoryIds.length ? data.categoryIds : marketplaceCategoryIds(title),
+      variantSummaries: (Array.isArray(data.variantSummaries) ? data.variantSummaries : []).flatMap((variant) => {
+        const variantTitle = sanitizeCustomerText(variant.title);
+        return variantTitle ? [{ ...variant, title: variantTitle }] : [];
+      }),
+    }];
   }).filter((product) => product.publicationStatus === "published" && product.supplierVerificationStatus === "verified" && product.supplierDataVersion === SUPPLIER_LISTING_DATA_VERSION && (!supplier || product.supplierSource?.supplierId === supplier) && product.images.some((image) => image.url) && !/^(logo|diy|sample|test|custom|packaging|spare part|accessory)$/i.test(product.title.trim()));
   return candidates;
 }
@@ -57,7 +118,8 @@ export async function getFeaturedPlatformListings(): Promise<VendorListingDocume
 export async function ensurePlatformSupplierListing(provider: string, result: SupplierProductResult, categoryIds = marketplaceCategoryIds(`${result.title} ${result.description ?? ""}`)): Promise<VendorListingDocument | null> {
   if (!isPublishableSupplierProduct(result)) return null;
   const price = result.sourcePrice ? customerSellingPrice(result.sourcePrice) : undefined;
-  const variantSummaries = result.variants.flatMap((variant) => variant.price ? [{ id: variant.id, title: sanitizeCustomerText(variant.name) ?? "Available option", sku: variant.sourceSku ?? `BUYLO-${variant.id}`, price: customerSellingPrice(variant.price), available: variant.available !== false }] : []);
+  const validVariants = publishableVariants(result.variants);
+  const variantSummaries = validVariants.map((variant) => ({ id: variant.id, title: variant.name, sku: variant.sourceSku ?? `BUYLO-${variant.id}`, price: customerSellingPrice(variant.price), available: variant.available !== false }));
   if (!price && !variantSummaries.length) return null;
   const db = getFirebaseAdminFirestore();
   const productId = `source_${createHash("sha256").update(`${provider}:${result.supplierProductId}`).digest("hex").slice(0, 40)}`;
@@ -73,16 +135,18 @@ export async function ensurePlatformSupplierListing(provider: string, result: Su
     const existing = await transaction.get(productRef);
     const existingSupplier = await transaction.get(db.collection("supplierProducts").doc(supplierProductId));
     const existingVariants = await transaction.get(productRef.collection("variants"));
+    const existingSupplierVariants = await transaction.get(db.collection("supplierProducts").doc(supplierProductId).collection("variants"));
     const stableListing = { ...listing, createdAt: existing.exists ? existing.data()?.createdAt ?? now : now };
     const stableSupplierProduct = { ...supplierProduct, createdAt: existingSupplier.exists ? existingSupplier.data()?.createdAt ?? now : now };
     transaction.set(storeRef, { ownerUserId: "system", name: "BUYLO", slug: "buylo", description: "BUYLO curated marketplace selection", countryCode: "NG", settlementCurrency: (price ?? variantSummaries[0].price).currency, status: "active", createdAt: existing.exists ? existing.data()?.createdAt ?? now : now, updatedAt: now }, { merge: true });
     transaction.set(db.collection("supplierProducts").doc(supplierProductId), withoutUndefined({ ...stableSupplierProduct, id: undefined }));
     transaction.set(sourceRef, withoutUndefined({ id: productId, provider, supplierProductId, externalProductId: result.supplierProductId, supplierUrl: result.supplierUrl, canonicalUrl: result.supplierUrl, lastSyncedAt: now, verifiedAt: now, dataVersion: SUPPLIER_LISTING_DATA_VERSION, originalPrice: result.sourcePrice, status: "active", updatedAt: now }));
     transaction.set(productRef, withoutUndefined({ ...stableListing, id: undefined }));
-    const nextVariantIds = new Set(result.variants.map((variant) => variant.id));
+    const nextVariantIds = new Set(validVariants.map((variant) => variant.id));
     existingVariants.docs.filter((variant) => !nextVariantIds.has(variant.id)).forEach((variant) => transaction.delete(variant.ref));
-    result.variants.forEach((variant) => transaction.set(productRef.collection("variants").doc(variant.id), withoutUndefined({ sku: variant.sourceSku ?? `BUYLO-${variant.id}`, title: sanitizeCustomerText(variant.name) ?? "Available option", attributes: variant.attributes, sellingPrice: variant.price ? customerSellingPrice(variant.price) : price, status: variant.available === false ? "inactive" : "active", createdAt: now, updatedAt: now })));
-    result.variants.forEach((variant) => transaction.set(db.collection("supplierProducts").doc(supplierProductId).collection("variants").doc(variant.id), withoutUndefined({ externalVariantId: variant.externalVariantId, name: variant.name, options: variant.options, sourceSku: variant.sourceSku, price: variant.price, available: variant.available, updatedAt: now })));
+    existingSupplierVariants.docs.filter((variant) => !nextVariantIds.has(variant.id)).forEach((variant) => transaction.delete(variant.ref));
+    validVariants.forEach((variant) => transaction.set(productRef.collection("variants").doc(variant.id), withoutUndefined({ sku: variant.sourceSku ?? `BUYLO-${variant.id}`, title: variant.name, attributes: variant.attributes, sellingPrice: customerSellingPrice(variant.price), status: variant.available === false ? "inactive" : "active", createdAt: now, updatedAt: now })));
+    validVariants.forEach((variant) => transaction.set(db.collection("supplierProducts").doc(supplierProductId).collection("variants").doc(variant.id), withoutUndefined({ externalVariantId: variant.externalVariantId, name: variant.name, options: variant.options, sourceSku: variant.sourceSku, price: variant.price, available: variant.available, updatedAt: now })));
   });
   return listing;
 }
