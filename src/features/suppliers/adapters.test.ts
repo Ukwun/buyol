@@ -35,11 +35,11 @@ describe("supplier adapters", () => {
       variants: [], lastFetchedAt: "2026-01-01T00:00:00.000Z",
     };
     const detailResult: SupplierProductResult = {
-      ...searchResult, supplierUrl: null, title: "Canonical headphones",
+      ...searchResult, supplierUrl: "https://alibaba.example/canonical-product-1", title: "Canonical headphones",
       images: [{ url: "https://example.com/headphones.jpg", isPrimary: true, sortOrder: 0 }],
     };
     expect(mergeVerifiedSupplierProductDetails(searchResult, detailResult)).toMatchObject({
-      supplierProductId: "product-1", title: "Canonical headphones", supplierUrl: searchResult.supplierUrl,
+      supplierProductId: "product-1", title: "Canonical headphones", supplierUrl: detailResult.supplierUrl,
     });
     expect(mergeVerifiedSupplierProductDetails(searchResult, { ...detailResult, supplierProductId: "product-2" })).toBeNull();
     expect(mergeVerifiedSupplierProductDetails(searchResult, { ...detailResult, supplier: "1688" })).toBeNull();

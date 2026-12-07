@@ -157,12 +157,10 @@ export function calculateWebsitePrice(price: Money): Money {
 
 export function mergeVerifiedSupplierProductDetails(searchResult: SupplierProductResult, detailResult: SupplierProductResult): SupplierProductResult | null {
   if (detailResult.supplier !== searchResult.supplier || !detailResult.supplierProductId || detailResult.supplierProductId !== searchResult.supplierProductId) return null;
-  return {
-    ...detailResult,
-    supplierUrl: detailResult.supplierUrl ?? searchResult.supplierUrl,
-    sourcePrice: detailResult.sourcePrice ?? searchResult.sourcePrice,
-    variants: detailResult.variants.length ? detailResult.variants : searchResult.variants,
-  };
+  // Search results are discovery references only. All customer-facing fields
+  // must come from the matching canonical detail response so an image/title
+  // pair can never be assembled from different records.
+  return detailResult;
 }
 
 function detailRecord(body: unknown): Record<string, unknown> {

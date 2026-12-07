@@ -13,7 +13,9 @@ import type { SupplierProductResult } from "./adapters";
 import type { SupplierProductDocument, VendorListingDocument } from "@/types/firestore";
 
 export const PLATFORM_SOURCING_VENDOR_ID = "buylo-platform-sourcing";
-export const SUPPLIER_LISTING_DATA_VERSION = 1;
+// Bump this whenever provider normalization changes. Older records are hidden
+// until they are rebuilt from one canonical supplier-detail response.
+export const SUPPLIER_LISTING_DATA_VERSION = 2;
 export type PublicSupplierFilter = "alibaba" | "1688";
 export function isPublishableSupplierProduct(result: SupplierProductResult): boolean {
   const hasPrice = Boolean(result.sourcePrice) || result.variants.some((variant) => Boolean(variant.price));

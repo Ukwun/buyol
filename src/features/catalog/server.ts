@@ -6,7 +6,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
 import { hasVendorPermission } from "@/lib/permissions";
 import { marketplaceCategoryIds } from "./marketplace-categories";
-import { getVerifiedPlatformListings, ingestSupplierCatalogueBatch, PLATFORM_SOURCING_VENDOR_ID } from "@/features/suppliers/listings";
+import { getVerifiedPlatformListings, ingestSupplierCatalogueBatch, PLATFORM_SOURCING_VENDOR_ID, SUPPLIER_LISTING_DATA_VERSION } from "@/features/suppliers/listings";
 import { makeMoney } from "@/lib/money";
 import { vendorProductInputSchema } from "@/features/schemas";
 import type { ProductVariantSummary, VendorListingDocument } from "@/types/firestore";
@@ -159,7 +159,7 @@ export async function listPublishedProducts(search?: string, categoryId?: string
   const storeSnapshots = await Promise.all([...new Set(products.map((product) => product.vendorId))].map((vendorId) => getFirebaseAdminFirestore().collection("vendorStores").doc(vendorId).get()));
   const activeVendors = new Set(storeSnapshots.filter((snapshot) => snapshot.exists && snapshot.data()?.status === "active").map((snapshot) => snapshot.id));
   const normalizedSearch = search?.trim().toLowerCase();
-  return products.filter((product) => activeVendors.has(product.vendorId)).filter((product) => product.vendorId !== "buylo-platform-sourcing" || (product.supplierVerificationStatus === "verified" && product.supplierDataVersion === 1)).filter((product) => !categoryId || product.categoryIds.includes(categoryId)).filter((product) => !normalizedSearch || `${product.title} ${product.shortDescription ?? ""} ${product.brand ?? ""} ${(product.tags ?? []).join(" ")}`.toLowerCase().includes(normalizedSearch));
+  return products.filter((product) => activeVendors.has(product.vendorId)).filter((product) => product.vendorId !== "buylo-platform-sourcing" || (product.supplierVerificationStatus === "verified" && product.supplierDataVersion === SUPPLIER_LISTING_DATA_VERSION)).filter((product) => !categoryId || product.categoryIds.includes(categoryId)).filter((product) => !normalizedSearch || `${product.title} ${product.shortDescription ?? ""} ${product.brand ?? ""} ${(product.tags ?? []).join(" ")}`.toLowerCase().includes(normalizedSearch));
 }
 
 export async function listPublicMarketplaceProducts(search?: string, categoryId?: string, supplier?: "alibaba" | "1688", sort: "newest" | "price-low" | "price-high" = "newest", page = 1, pageSize = 24): Promise<VendorListingDocument[]> {
@@ -190,7 +190,7 @@ export async function getPublishedProductBySlug(slug: string): Promise<VendorLis
   const data = snapshot.docs[0].data() as VendorListingDocument;
   const product = (data.vendorId === "buylo-platform-sourcing" ? { ...data, id: snapshot.docs[0].id, title: sanitizeCustomerText(data.title) ?? "Featured BUYLO product", description: sanitizeCustomerText(data.description) ?? "Discover this product through BUYLO.", shortDescription: sanitizeCustomerText(data.shortDescription), variantSummaries: data.variantSummaries.map((variant) => ({ ...variant, title: sanitizeCustomerText(variant.title) ?? "Available option" })) } : { ...data, id: snapshot.docs[0].id }) as VendorListingDocument;
   const store = await getFirebaseAdminFirestore().collection("vendorStores").doc(product.vendorId).get();
-  return store.exists && store.data()?.status === "active" && (product.vendorId !== "buylo-platform-sourcing" || (product.supplierVerificationStatus === "verified" && product.supplierDataVersion === 1)) ? product : null;
+  return store.exists && store.data()?.status === "active" && (product.vendorId !== "buylo-platform-sourcing" || (product.supplierVerificationStatus === "verified" && product.supplierDataVersion === SUPPLIER_LISTING_DATA_VERSION)) ? product : null;
 }
 
 export async function getEligiblePublishedProduct(productId: string): Promise<VendorListingDocument | null> {
@@ -198,5 +198,5 @@ export async function getEligiblePublishedProduct(productId: string): Promise<Ve
   if (!snapshot.exists || snapshot.data()?.publicationStatus !== "published") return null;
   const product = { id: snapshot.id, ...snapshot.data() } as VendorListingDocument;
   const store = await getFirebaseAdminFirestore().collection("vendorStores").doc(product.vendorId).get();
-  return store.exists && store.data()?.status === "active" && (product.vendorId !== "buylo-platform-sourcing" || (product.supplierVerificationStatus === "verified" && product.supplierDataVersion === 1)) ? product : null;
+  return store.exists && store.data()?.status === "active" && (product.vendorId !== "buylo-platform-sourcing" || (product.supplierVerificationStatus === "verified" && product.supplierDataVersion === SUPPLIER_LISTING_DATA_VERSION)) ? product : null;
 }
