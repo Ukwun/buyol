@@ -15,7 +15,7 @@ export default async function ingestSuppliers(request: Request): Promise<void> {
     signal: AbortSignal.timeout(50_000),
   });
   if (!response.ok) throw new Error(`Supplier ingestion endpoint returned HTTP ${response.status}.`);
-  console.info("Supplier ingestion batch completed.", { nextRun: event.next_run, result: await response.json() });
+  console.info("Supplier ingestion invocation completed.", { nextRun: event.next_run, result: await response.json() });
 }
 
 export const config = {

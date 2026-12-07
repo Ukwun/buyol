@@ -22,8 +22,6 @@ export function isPublishableSupplierProduct(result: SupplierProductResult): boo
   return Boolean(result.supplierProductId.trim() && result.title.trim() && result.supplierUrl && result.images.length && hasPrice && result.availability !== "unavailable");
 }
 
-let storefrontRefresh: Promise<void> | undefined;
-
 async function rebuildStalePlatformListings(snapshot: QuerySnapshot): Promise<void> {
   const db = getFirebaseAdminFirestore();
   const stale = snapshot.docs.filter((doc) => {
@@ -49,17 +47,6 @@ async function rebuildStalePlatformListings(snapshot: QuerySnapshot): Promise<vo
   }
 }
 
-async function refreshStorefrontCatalogue(): Promise<void> {
-  if (storefrontRefresh) return storefrontRefresh;
-  storefrontRefresh = (async () => {
-    const queries = ["wireless headphones", "smart watch", "sneakers", "handbag"];
-    for (const provider of ["1688", "alibaba"] as const) for (const query of queries) {
-      try { await ingestSupplierCatalogueBatch(provider, query, 1, 4); }
-      catch (error) { console.error("[supplier-storefront] provider refresh unavailable", { provider, query, error: error instanceof Error ? error.message : "unknown error" }); }
-    }
-  })().finally(() => { storefrontRefresh = undefined; });
-  return storefrontRefresh;
-}
 function slugFor(provider: string, externalId: string): string { return `buylo-${provider}-${createHash("sha256").update(externalId).digest("hex").slice(0, 20)}`; }
 function skuFor(provider: string, externalId: string): string { return `BUYLO-${provider.toUpperCase()}-${createHash("sha256").update(externalId).digest("hex").slice(0, 12).toUpperCase()}`; }
 function withoutUndefined<T>(value: T): T {
@@ -109,9 +96,8 @@ export async function getVerifiedPlatformListings(supplier?: PublicSupplierFilte
     candidates = readCandidates(snapshot);
   }
   if (!candidates.length) {
-    await refreshStorefrontCatalogue();
-    snapshot = await db.collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
-    candidates = readCandidates(snapshot);
+    // Never call supplier APIs during a public read. A scheduled ingestion
+    // job must populate and verify the catalogue first.
   }
   return candidates;
 }

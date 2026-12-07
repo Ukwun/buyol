@@ -15,6 +15,9 @@ function authorized(request: Request): boolean {
 
 export async function POST(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: "Scheduled job authentication failed." }, { status: 401 });
+  if (process.env.BUYLO_SUPPLIER_INGESTION_ENABLED !== "true") {
+    return NextResponse.json({ enabled: false, skipped: true, reason: "Supplier ingestion is disabled until explicitly enabled." });
+  }
   const db = getFirebaseAdminFirestore();
   const stateRef = db.collection("supplierIngestionState").doc("public-catalogue");
   const stateSnapshot = await stateRef.get();
