@@ -24,6 +24,31 @@ export function isPublishableSupplierProduct(result: SupplierProductResult): boo
 
 let storefrontRefresh: Promise<void> | undefined;
 
+async function rebuildStalePlatformListings(snapshot: QuerySnapshot): Promise<void> {
+  const db = getFirebaseAdminFirestore();
+  const stale = snapshot.docs.filter((doc) => {
+    const data = doc.data() as VendorListingDocument;
+    return data.supplierVerificationStatus === "verified" && data.supplierDataVersion !== SUPPLIER_LISTING_DATA_VERSION && data.supplierSource?.supplierId && (data.supplierSource.supplierId === "1688" || data.supplierSource.supplierId === "alibaba");
+  }).slice(0, 12);
+  if (!stale.length) return;
+  const sourceSnapshots = await db.getAll(...stale.map((doc) => db.collection("internalSupplierListings").doc(doc.id)));
+  for (let index = 0; index < stale.length; index += 1) {
+    const source = sourceSnapshots[index].data() as { provider?: "1688" | "alibaba"; externalProductId?: string } | undefined;
+    if (!source?.provider || !source.externalProductId) continue;
+    try {
+      const adapter = resolveSupplierAdapter(source.provider);
+      if (!adapter?.getProduct) continue;
+      assertSupplierCapability(adapter, "productDetails");
+      const detail = await adapter.getProduct({ supplierId: source.provider }, source.externalProductId);
+      if (detail.supplierProductId !== source.externalProductId || !isPublishableSupplierProduct(detail)) continue;
+      const oldProduct = stale[index].data() as VendorListingDocument;
+      await ensurePlatformSupplierListing(source.provider, detail, oldProduct.categoryIds);
+    } catch (error) {
+      console.error("[supplier-migration] stale listing rebuild failed", { productId: stale[index].id, provider: source.provider, error: error instanceof Error ? error.message : "unknown error" });
+    }
+  }
+}
+
 async function refreshStorefrontCatalogue(): Promise<void> {
   if (storefrontRefresh) return storefrontRefresh;
   storefrontRefresh = (async () => {
@@ -78,6 +103,11 @@ export async function getVerifiedPlatformListings(supplier?: PublicSupplierFilte
 
   let snapshot = await db.collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
   let candidates = readCandidates(snapshot);
+  if (!candidates.length) {
+    await rebuildStalePlatformListings(snapshot);
+    snapshot = await db.collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
+    candidates = readCandidates(snapshot);
+  }
   if (!candidates.length) {
     await refreshStorefrontCatalogue();
     snapshot = await db.collection("products").where("vendorId", "==", PLATFORM_SOURCING_VENDOR_ID).limit(100).get();
